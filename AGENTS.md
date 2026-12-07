@@ -8,6 +8,8 @@ dsh-qtrans 是 DSH 插件：把本机配置当作**事实**搬到另一台机器
 package.json                仓库根即插件包：dsh.bundle、dsh.client、exports
 index.mjs                   Host 半边：/qtrans 命令与路由挂载
 client.js                   浏览器半边：设置页（plugins.bundle.config）与左栏行（sidebar.panellist）
+lib/files.js · lib/home.js  文件事实；DSH home、profile 与插件自己的目录
+lib/settings.js · lib/credentials.js · lib/webdav.js  设置、本机凭据与 WebDAV 的最小实现
 lib/port.js                 唯一的同步编排点：status / push / pull / ping
 lib/state.js                读事实，写快照与 base.json
 lib/archive.js              中转站存档：写档、列档、按配额剪枝
@@ -49,7 +51,7 @@ node scripts/harness/run-gates.ts doc-quick   # 秒级：文档与决策记录
 node scripts/harness/run-gates.ts check-all   # 全量：文本门禁 + 测试套件
 ```
 
-分支保护只要求一个聚合检查名。**门禁失败时不要绕过它**——要么改代码，要么在评审里论证门禁本身错了。改了 manifest 就制造一次违规确认它真的会红，再撤销：「什么都没申报」不等于「查过且干净」。
+CI 跑 `check-all`（[.github/workflows/check.yml](.github/workflows/check.yml)），分支保护要的那个聚合检查名就是 job 名 `check`。`lefthook` 钩子是可选的便利，本仓不装依赖，默认不存在。**门禁失败时不要绕过它**——要么改代码，要么在评审里论证门禁本身错了。改了 manifest 就制造一次违规确认它真的会红，再撤销：「什么都没申报」不等于「查过且干净」。
 
 ## 决策记录
 
@@ -57,7 +59,7 @@ node scripts/harness/run-gates.ts check-all   # 全量：文本门禁 + 测试�
 
 ## 文档
 
-文档层级、字数预算与「不写什么」见 [docs/AGENTS.md](docs/AGENTS.md)。本仓不维护文档链，`docs/` 只有层级说明；使用说明住在 [README.md](README.md)。
+文档层级、字数预算与「不写什么」见 [docs/AGENTS.md](docs/AGENTS.md)。文档链的索引在 [docs/index.md](docs/index.md)，未了结事项在 [docs/活账.md](docs/活账.md)；使用说明住在 [README.md](README.md)。
 
 ## 边界
 
