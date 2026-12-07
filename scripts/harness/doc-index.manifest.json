@@ -1,1 +1,10 @@
-{}
+{
+  "index": "docs/index.md",
+  "scan": "docs",
+  "entries": [
+    {
+      "dir": "评审",
+      "count": true
+    }
+  ]
+}

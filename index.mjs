@@ -14,8 +14,10 @@ export const inject = ['commands', 'connection'];
 
 const USAGE = [
   '/qtrans status — 本机、中转站与上次同步的差异',
-  '/qtrans push [--force] — 把本机的事实上传',
+  '/qtrans push [--force] — 把本机的事实上传，顺手留一个存档',
   '/qtrans pull [--force] — 拉取，并按本机版本与平台填进来',
+  '/qtrans archives — 列出中转站上的存档',
+  '/qtrans restore <存档名> — 回到某一个存档（恢复前的状态也会留档）',
   '/qtrans ping — 测试 WebDAV 可达性',
   '/qtrans update [--check] — 从 Git 仓库安装时更新本插件',
 ].join('\n');
@@ -87,8 +89,27 @@ function describeUpdate(result) {
   return lines.join('\n');
 }
 
+function describeArchives(result) {
+  const lines = ['中转站 ' + result.prefix + '：' + result.rows.length + ' 个存档'];
+  lines.push('保留 每档位 ' + result.keep.perSlot + ' 份，共 ' + result.keep.total + ' 份');
+  for (const row of result.rows.slice(0, 20)) {
+    const kind = row.kind === 'pre-restore' ? '（恢复前）' : '';
+    const size = row.bytes ? '  ' + Math.max(1, Math.round(row.bytes / 1024)) + ' KB' : '';
+    lines.push('  ' + formatTime(row.at) + '  ' + row.device + ' · ' + row.profile + kind + size);
+  }
+  if (result.rows.length > 20) lines.push('  …还有 ' + (result.rows.length - 20) + ' 个');
+  if (result.rows.length > 0) lines.push('/qtrans restore <存档名> 回到其中一个');
+  return lines.join('\n');
+}
+
 function describePull(result) {
   const lines = ['写入 ' + result.wrote.length + ' 条，删除 ' + result.removed.length + ' 条'];
+  if (result.restored) lines.unshift('已恢复到存档 ' + result.archive);
+  if (result.kept && result.kept.length > 0) {
+    lines.push('  保留  ' + result.kept.length + ' 条本机独有的配置/插件事实（DSH 没有删除它们的接口）');
+  }
+  if (result.safety) lines.push('恢复前的状态存成 ' + result.safety);
+  for (const row of result.warnings || []) lines.push('  提示  ' + row);
   for (const row of result.skipped) {
     lines.push('  跳过  ' + row.key + '（' + (materializeLib.REASONS[row.reason] || row.reason) + '）');
   }
@@ -118,6 +139,13 @@ async function run(ctx, config, args) {
       return describePush(await port.push(ctx, where, settings, { force: args.includes('--force') }));
     case 'pull':
       return describePull(await port.pull(ctx, where, settings, { force: args.includes('--force') }));
+    case 'archives':
+      return describeArchives(await port.archives(settings));
+    case 'restore': {
+      const name = args[1];
+      if (!name) throw new Error('要恢复哪一个？先跑 /qtrans archives 看名字');
+      return describePull(await port.pull(ctx, where, settings, { archive: name }));
+    }
     case 'ping': {
       const result = await port.ping(settings);
       return '连接正常 ' + result.ms + 'ms，' + result.bytes + 'B@' + result.prefix;
@@ -137,7 +165,7 @@ export function apply(ctx, config) {
     ctx.commands.register({
       name: 'qtrans',
       description: '跨机器迁移 DSH 配置：搬事实，目标机按自己的版本与平台重新生成',
-      input: { hint: 'status | push | pull | ping | update' },
+      input: { hint: 'status | push | pull | archives | restore | ping | update' },
       handler: async (invocation) => {
         const raw = String(invocation.rawInput || '').trim();
         const args = raw.split(/\s+/).filter(Boolean);

@@ -153,6 +153,72 @@ async function testCaptureWithoutServices() {
   assert.equal(kinds.length, 3, '文件那一半不依赖 Host 服务');
 }
 
+/**
+ * A Cordis context as a plugin really gets one: reading a property that names a
+ * service the plugin did not inject throws, and `ctx.get` is the unchecked way
+ * to ask for an optional one.
+ */
+function cordisContext(services) {
+  const present = services || {};
+  const target = {
+    get(name) {
+      return present[name];
+    },
+  };
+  return new Proxy(target, {
+    get(object, property) {
+      if (property in object) return object[property];
+      if (typeof property !== 'string') return Reflect.get(object, property);
+      throw new Error('cannot get property "' + property + '" without inject');
+    },
+  });
+}
+
+async function testCaptureThroughCordisContext() {
+  const box = machine({ rows: [{ id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: { model: 'm' } }] });
+  const ctx = cordisContext({ configEditor: box.ctx.configEditor });
+  const doc = await state.capture(ctx, box.where, ALL);
+  assert.equal(doc.facts['config:agent-default-model'].config.model, 'm', '可选服务走 ctx.get，不去碰会被注入检查拦下的属性');
+  assert.equal(doc.skipped.length, 1, '只有真缺的那个服务报跳过');
+
+  const result = await materialize.materialize(ctx, box.where, { 'plugin:gone': { spec: 'gone@1.0.0', enabled: true } });
+  assert.deepEqual(result.skipped, [{ key: 'plugin:gone', reason: 'no-service' }], '缺服务是跳过，不是抛出去');
+}
+
+function testStateDirLivesInHome() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-statedir-'));
+  const home = path.join(root, '.dsh');
+  fs.mkdirSync(home, { recursive: true });
+  const ctx = { profileContext: { name: 'web', home, dir: path.join(home, 'profiles', 'web') } };
+
+  assert.equal(homeLib.stateDirOf(home), path.join(home, 'qtrans'), '插件目录在 DSH home 里面');
+  assert.equal(homeLib.contextOf(ctx).stateDir, path.join(home, 'qtrans'));
+
+  // 老版本把目录放在 home 旁边：第一次建上下文就搬进来，已存的设置不至于消失。
+  const legacy = homeLib.legacyStateDirOf(home);
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(legacy, 'settings.json'), '{"webdav":{"url":"https://dav.example"}}\n');
+  const adopted = homeLib.contextOf(ctx);
+  assert.equal(fs.existsSync(legacy), false, '搬完老目录不再挡路');
+  assert.match(fs.readFileSync(path.join(adopted.stateDir, 'settings.json'), 'utf8'), /dav\.example/, '搬的是内容');
+
+  // 已经有东西就不动：降级再升级不该拿旧文件盖掉新的。
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(legacy, 'settings.json'), '{"webdav":{"url":"https://old.example"}}\n');
+  homeLib.contextOf(ctx);
+  assert.match(fs.readFileSync(path.join(adopted.stateDir, 'settings.json'), 'utf8'), /dav\.example/, '新的那份留在原地');
+  assert.equal(fs.existsSync(legacy), true, '有冲突时老目录原样留着');
+
+  // 插件自己的目录不出去：文件组只按名字读 skills/ 与 .agent-presets/。
+  return state.capture({}, adopted, ALL).then((doc) => {
+    assert.equal(
+      Object.keys(doc.facts).some((key) => key.indexOf('settings.json') !== -1),
+      false,
+      '设置不能被快照搬走'
+    );
+  });
+}
+
 function testPlan() {
   const base = { 'config:a': { v: 1 }, 'config:b': { v: 1 }, 'skill:gone.md': 'x' };
   const local = { 'config:a': { v: 1 }, 'config:b': { v: 2 }, 'skill:gone.md': 'x' };
@@ -243,6 +309,8 @@ const tests = [
   testCapturePluginsAndFiles,
   testCaptureHonoursInclude,
   testCaptureWithoutServices,
+  testCaptureThroughCordisContext,
+  testStateDirLivesInHome,
   testPlan,
   testPlanConflictAndDeletion,
   testPlanSkipsDeclined,

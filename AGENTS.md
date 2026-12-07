@@ -7,9 +7,10 @@ dsh-qtrans 是 DSH 插件：把本机配置当作**事实**搬到另一台机器
 ```
 package.json                仓库根即插件包：dsh.bundle、dsh.client、exports
 index.mjs                   Host 半边：/qtrans 命令与路由挂载
-client.js                   浏览器半边：插件设置页（槽位 plugins.bundle.config）
+client.js                   浏览器半边：设置页（plugins.bundle.config）与左栏行（sidebar.panellist）
 lib/port.js                 唯一的同步编排点：status / push / pull / ping
 lib/state.js                读事实，写快照与 base.json
+lib/archive.js              中转站存档：写档、列档、按配额剪枝
 lib/plan.js                 三方比较（本机 / 中转站 / 上次同步）
 lib/materialize.js          把事实按本机版本与平台填回去
 lib/update.js               本插件自更新（Git 安装，不经过 npm）
@@ -35,7 +36,7 @@ node scripts/harness/run-gates.ts check-all    # 全量：文本门禁 + 测试�
 - **包根就是安装单元**：`package.json` 在仓库根，装法是 `dsh plugin add github:Jevanzhu/dsh-qtrans`，不带 `path:` 与提交号。根上**不写 `"type"`**：`lib/` 与 `test/` 是 CommonJS，`index.mjs` 靠扩展名，`scripts/` 自带 `{"type":"module"}`；加上 `"type": "module"` 会让 `require` 全线失效。
 - **事实不搬家**：快照只存值，目标机自己生成文件；不传 `cordis.patch.yml`、`node_modules`、`pnpm-lock.yaml`。
 - **一个编排点**：命令与 HTTP 路由都调 `port.js`；`routes.js` 只做 HTTP 适配，不写第二套同步逻辑。
-- **密钥不出机器**：配置只带环境变量名（`apiKeyEnv`），快照里不得出现密钥值。
+- **密钥不出机器**：配置只带环境变量名（`apiKeyEnv`），快照里不得出现密钥值；中转站密码只存本机 `credentials.json`。
 - **表示不了就记下来**：目标机没有的条目、改了名的条目、不可寻址的插件写进 `base.json` 的 `declined` 并跳过，不得反过来要求删除中转站上的那条。
 - **两个半边都要重启**：改 Host 面或新增客户端文件后要完全退出 DSH 再启动，刷新页面不够。
 

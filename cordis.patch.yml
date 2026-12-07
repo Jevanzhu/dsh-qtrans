@@ -1,4 +1,4 @@
-# 装载入口。WebDAV 设置在插件页里填，落在 ~/.dsh-qtrans/settings.json。
+# 装载入口。WebDAV 设置在插件页里填，落在 ~/.dsh/qtrans/settings.json。
 # 这条只声明插件本身，不含任何配置值。
 - insert:
     - id: qtrans

@@ -14,16 +14,32 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         title: "DSH 跃迁",
+        panel: "跃迁",
         desc: "把 DSH 配置当作事实搬到另一台机器：中转站只存值，目标机按自己的版本与平台重新生成。密钥不进快照，只有环境变量名。",
         webdavUrl: "WebDAV 地址",
         webdavUrlHint: "例如 https://dav.example.com/remote.php/dav/files/me/",
         username: "用户名",
-        passwordEnv: "密码环境变量名",
-        passwordEnvHint: "密码本身不写进配置：这里填环境变量名，两台机器各自设置一次",
+        password: "密码",
+        passwordHint: "只存在本机 ~/.dsh/qtrans/credentials.json，不进快照",
+        passwordSet: "已保存，留空不改",
         prefix: "远端目录",
+        secStatus: "状态",
+        secConn: "连接",
+        connEdit: "编辑",
+        connCollapse: "收起",
+        connEmpty: "还没填连接信息",
+        secSync: "同步",
+        secUpdate: "插件更新",
+        pillReady: "已连接",
+        pillIdle: "未配置",
+        pillDown: "不可达",
+        saveHint: "保存会把上面的连接、范围与存档设置写入本机",
+        saveSyncHint: "和连接区的保存是同一个动作，一次写入整份设置",
         include: "同步范围",
-        incConfig: "配置（模型、API 提供方、插件市场索引源）",
-        incPlugins: "插件（按确切版本装）",
+        incConfig: "配置",
+        incConfigHint: "模型、API 提供方、插件市场索引源",
+        incPlugins: "插件",
+        incPluginsHint: "按确切版本安装，本平台解析",
         incInstructions: "指令文件",
         incPresets: "Agent 预设",
         incSkills: "技能",
@@ -55,7 +71,6 @@ window.__ModuleLoader__.load({
         baseLine: "上次同步",
         noRemote: "还没有快照",
         facts: "{n} 条事实",
-        pending: "待上传 {push}，待拉取 {pull}，冲突 {conflict}",
         noDiff: "两边一致",
         uploaded: "已上传 {n} 条事实",
         wrote: "写入 {n} 条，删除 {m} 条",
@@ -70,19 +85,46 @@ window.__ModuleLoader__.load({
         actPull: "待拉取",
         actConflict: "冲突",
         profile: "profile",
+        archives: "中转站存档",
+        archivesHint: "默认用中转站当前版本；选一个旧档就是回到那一刻",
+        archiveLive: "中转站当前版本（最新）",
+        archiveNone: "还没有存档",
+        archiveSafety: "恢复前",
+        keepPerSlot: "每档位保留",
+        keepTotal: "总共保留",
+        keepHint: "单位是档；0 表示不留档。一个档位是一台机器上的一个 profile",
+        restored: "已恢复到存档 {name}",
+        keptLeft: "本机独有的 {n} 条配置/插件事实删不掉，已保留",
+        safetySaved: "恢复前的状态存成 {name}",
       },
       en: {
         title: "DSH QTrans",
+        panel: "QTrans",
         desc: "Moves DSH configuration as facts: the relay stores values, each machine fills them in for its own version and platform. Keys never travel, only environment variable names.",
         webdavUrl: "WebDAV URL",
         webdavUrlHint: "e.g. https://dav.example.com/remote.php/dav/files/me/",
         username: "Username",
-        passwordEnv: "Password env var",
-        passwordEnvHint: "The password stays off the wire: name an environment variable and set it on each machine",
+        password: "Password",
+        passwordHint: "Stays on this machine at ~/.dsh/qtrans/credentials.json; never travels",
+        passwordSet: "Saved — leave blank to keep it",
         prefix: "Remote folder",
+        secStatus: "Status",
+        secConn: "Connection",
+        connEdit: "Edit",
+        connCollapse: "Collapse",
+        connEmpty: "No connection yet",
+        secSync: "Sync",
+        secUpdate: "Plugin update",
+        pillReady: "Connected",
+        pillIdle: "Not set up",
+        pillDown: "Unreachable",
+        saveHint: "Save writes the connection, scope and archive settings above",
+        saveSyncHint: "Same save as the connection panel — one write for the whole settings file",
         include: "What travels",
-        incConfig: "Configuration (models, providers, plugin index sources)",
-        incPlugins: "Plugins (exact versions)",
+        incConfig: "Configuration",
+        incConfigHint: "Models, providers, plugin index sources",
+        incPlugins: "Plugins",
+        incPluginsHint: "Exact versions, resolved for this platform",
         incInstructions: "Instruction files",
         incPresets: "Agent presets",
         incSkills: "Skills",
@@ -114,7 +156,6 @@ window.__ModuleLoader__.load({
         baseLine: "Last sync",
         noRemote: "No snapshot yet",
         facts: "{n} facts",
-        pending: "{push} to upload, {pull} to pull, {conflict} conflicts",
         noDiff: "Both sides agree",
         uploaded: "Uploaded {n} facts",
         wrote: "Wrote {n}, removed {m}",
@@ -129,32 +170,116 @@ window.__ModuleLoader__.load({
         actPull: "to pull",
         actConflict: "conflict",
         profile: "profile",
+        archives: "Relay archives",
+        archivesHint: "The relay's current version is the default; an older one takes you back to that moment",
+        archiveLive: "Relay version (newest)",
+        archiveNone: "No archives yet",
+        archiveSafety: "before restore",
+        keepPerSlot: "Keep per slot",
+        keepTotal: "Keep in total",
+        keepHint: "Counted in archives; 0 keeps none. One slot is one machine on one profile",
+        restored: "Restored archive {name}",
+        keptLeft: "{n} config/plugin facts exist only here and have no removal, so they stayed",
+        safetySaved: "The state it replaced was archived as {name}",
       },
     };
 
+    // Every color is a host alias token: one file styles both themes, and the
+    // page follows whatever the user picked in Settings → Appearance.
     const CSS = `
-.qtr-page{display:grid;gap:14px;max-width:640px}
-.qtr-h{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)}
-.qtr-p{margin:0;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
-.qtr-field{display:grid;gap:6px}
-.qtr-label{font-size:12px;color:var(--dsw-alias-label-primary)}
-.qtr-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
-.qtr-input{width:100%;box-sizing:border-box;height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px}
-.qtr-input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
-.qtr-btn{height:32px;padding:0 16px;border-radius:8px;border:1px solid transparent;background:var(--dsw-alias-brand-primary);color:#fff;font-size:13px;cursor:pointer}
-.qtr-btn:disabled{opacity:.55;cursor:default}
-.qtr-btn--ghost{background:transparent;color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
-.qtr-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.qtr-check{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--dsw-alias-label-primary)}
-.qtr-check input{margin-top:2px}
-.qtr-card{display:grid;gap:6px;padding:12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
-.qtr-line{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);word-break:break-all}
-.qtr-line b{color:var(--dsw-alias-label-primary);font-weight:500}
-.qtr-note{margin:6px 0 0;font-size:12px;line-height:1.5;white-space:pre-wrap;color:var(--dsw-alias-label-secondary)}
-.qtr-note[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}
-.qtr-note[data-tone="ok"]{color:var(--dsw-alias-state-success-primary)}
-.qtr-list{margin:4px 0 0;padding:0;list-style:none;font-size:11px;line-height:1.7;color:var(--dsw-alias-label-secondary);word-break:break-all}
-.qtr-list code{color:var(--dsw-alias-label-primary);margin-right:6px}
+.qtr-screen{flex:1;min-height:0;overflow:auto;padding:28px 28px 48px}
+.qtr-page{display:flex;flex-direction:column;gap:14px;max-width:720px;margin:0 auto;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary)}
+
+.qtr-hero{display:flex;align-items:flex-start;gap:12px}
+.qtr-hero-mark{display:inline-flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary)}
+.qtr-hero-text{display:grid;gap:3px;flex:1;min-width:0}
+.qtr-title{font-size:15px;font-weight:600;line-height:1.4}
+.qtr-sub{margin:0;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}
+.qtr-pill{flex:none;display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 10px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);font-size:11px;line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
+.qtr-pill:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.qtr-pill[data-tone="idle"]{color:var(--dsw-alias-label-tertiary)}
+.qtr-pill[data-tone="ok"]{color:var(--dsw-alias-state-success-primary)}
+.qtr-pill[data-tone="warn"]{color:var(--dsw-alias-state-warn-label)}
+.qtr-pill[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}
+
+.qtr-panel{display:grid;gap:12px;padding:14px 16px 16px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1)}
+.qtr-panel-head{display:flex;align-items:center;gap:8px;min-height:22px}
+.qtr-panel-title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.qtr-panel-note{font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
+.qtr-panel-note[data-tone="warn"]{color:var(--dsw-alias-state-warn-label)}
+
+.qtr-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;border-radius:var(--dsw-radius-md);overflow:hidden;background:var(--dsw-alias-border-l1)}
+.qtr-stat{display:grid;gap:2px;min-width:0;padding:10px 12px;background:var(--dsw-alias-bg-layer-1)}
+.qtr-stat-label{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.qtr-stat-value{font-size:16px;font-weight:600;line-height:1.25;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}
+.qtr-stat-value[data-kind="time"]{font-size:13px;font-weight:500;line-height:1.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qtr-stat-tail{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.qtr-meters{display:flex;flex-wrap:wrap;gap:6px}
+.qtr-meter{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);font-size:11px;color:var(--dsw-alias-label-secondary)}
+.qtr-meter b{font-weight:600;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary)}
+.qtr-meter[data-kind="push"] b{color:var(--dsw-alias-state-business-primary)}
+.qtr-meter[data-kind="pull"] b{color:var(--dsw-alias-state-warn-label)}
+.qtr-meter[data-kind="conflict"] b{color:var(--dsw-alias-state-error-primary)}
+
+.qtr-list{display:grid;gap:0;margin:0;padding:0;list-style:none;max-height:200px;overflow:auto}
+.qtr-list li{display:flex;align-items:baseline;gap:8px;min-width:0;padding:5px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1)}
+.qtr-list li:first-child{border-top:none}
+.qtr-list code{flex:none;min-width:52px;font-family:var(--ds-font-family-code);font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.qtr-list span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.qtr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.qtr-field{display:grid;gap:5px;min-width:0}
+.qtr-field--wide{grid-column:1/-1}
+.qtr-label{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.qtr-hint{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary)}
+.qtr-sep{height:1px;background:var(--dsw-alias-border-l1)}
+.qtr-fold{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12px;line-height:1.5}
+.qtr-fold-main{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}
+.qtr-fold-tail{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.qtr-fold-tail+.qtr-fold-tail:before{content:"";display:inline-block;width:3px;height:3px;margin:0 6px 2px 0;border-radius:50%;background:currentColor}
+.qtr-input{width:100%;box-sizing:border-box;height:32px;padding:0 10px;border:none;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font-size:12px;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2);transition:box-shadow .12s ease}
+.qtr-input::placeholder{color:var(--dsw-alias-label-caption)}
+.qtr-input:focus{outline:none;box-shadow:inset 0 0 0 1.5px var(--dsw-alias-state-business-primary)}
+
+.qtr-chips{display:flex;flex-wrap:wrap;gap:6px}
+.qtr-chip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);font-size:12px;color:var(--dsw-alias-label-tertiary);cursor:pointer;user-select:none}
+.qtr-chip input{appearance:none;-webkit-appearance:none;flex:none;width:11px;height:11px;margin:0;border-radius:3px;background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;cursor:pointer}
+.qtr-chip input:checked{background:var(--dsw-alias-state-business-primary);box-shadow:none}
+.qtr-chip[data-on="on"]{background:var(--dsw-alias-button-ghost-active-fill);color:var(--dsw-alias-label-primary)}
+.qtr-chip input:focus-visible,.qtr-pick input:focus-visible,.qtr-check input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+@media(hover:hover){.qtr-chip:hover{color:var(--dsw-alias-label-secondary)}}
+
+.qtr-keep{display:flex;flex-wrap:wrap;gap:10px 12px}
+.qtr-keep .qtr-field{width:132px}
+.qtr-picks{display:grid;gap:2px;max-height:232px;overflow:auto;margin:0 -4px}
+.qtr-pick{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:var(--dsw-radius-md);font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.qtr-pick[data-on="on"]{background:var(--dsw-alias-button-ghost-active-fill);color:var(--dsw-alias-label-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border)}
+@media(hover:hover){.qtr-pick:hover:not([data-on]){background:var(--dsw-alias-interactive-bg-hover)}}
+.qtr-pick input{flex:none;margin:0;accent-color:var(--dsw-alias-state-business-primary)}
+.qtr-pick-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qtr-pick-tail{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
+
+.qtr-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.qtr-btn{display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 14px;border:none;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);font-size:12px;cursor:pointer;transition:background .12s ease}
+@media(hover:hover){.qtr-btn:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}}
+.qtr-btn:disabled{opacity:.45;cursor:default}
+.qtr-btn--ghost{background:transparent;color:var(--dsw-alias-label-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l3)}
+@media(hover:hover){.qtr-btn--ghost:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}
+.qtr-btn--sm{height:26px;padding:0 11px;font-size:11px}
+.qtr-check{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.qtr-check input{margin:0;accent-color:var(--dsw-alias-state-business-primary)}
+
+.qtr-note{position:sticky;bottom:0;z-index:1;margin:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);box-shadow:inset 3px 0 0 var(--dsw-alias-border-l3),0 0 0 1px var(--dsw-alias-border-l2),0 10px 24px -14px rgba(0,0,0,.5);font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}
+.qtr-note[data-tone="ok"]{box-shadow:inset 3px 0 0 var(--dsw-alias-state-success-primary),0 0 0 1px var(--dsw-alias-border-l2),0 10px 24px -14px rgba(0,0,0,.5)}
+.qtr-note[data-tone="error"]{color:var(--dsw-alias-state-error-primary);box-shadow:inset 3px 0 0 var(--dsw-alias-state-error-primary),0 0 0 1px var(--dsw-alias-border-l2),0 10px 24px -14px rgba(0,0,0,.5)}
+
+@media (max-width:560px){
+.qtr-screen{padding:20px 16px 40px}
+.qtr-stats{grid-template-columns:1fr}
+.qtr-grid{grid-template-columns:1fr}
+.qtr-pick{flex-wrap:wrap}
+}
 `;
 
     function styles(ctx) {
@@ -190,6 +315,32 @@ window.__ModuleLoader__.load({
       return String(template).replace(/\{(\w+)\}/g, (match, key) => (values[key] === undefined ? match : String(values[key])));
     }
 
+    // Two arrows trading places: the glyph for "move this machine's facts to
+    // another one". The sidebar owns the row, its label and its selected state;
+    // this only draws at the size it asks for, as a direct icon child.
+    function QTransIcon(props) {
+      const size = props.size || 16;
+      return h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: "0 0 16 16",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 1.4,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": "true",
+          focusable: "false",
+        },
+        h("path", { d: "M5.4 3v9.4" }),
+        h("path", { d: "M3 5.4 5.4 3l2.4 2.4" }),
+        h("path", { d: "M10.6 13V3.6" }),
+        h("path", { d: "M8.2 10.6 10.6 13l2.4-2.4" })
+      );
+    }
+
     function makeSettings(t) {
       return function QTransSettings() {
         const [settings, setSettings] = React.useState(null);
@@ -199,6 +350,11 @@ window.__ModuleLoader__.load({
         const [note, setNote] = React.useState(null);
         const [force, setForce] = React.useState(false);
         const [updateHint, setUpdateHint] = React.useState("");
+        const [archives, setArchives] = React.useState([]);
+        const [picked, setPicked] = React.useState("");
+        // null means "the user has not decided": setup folds itself away once it
+        // is filled in, and stays open while the machine has no relay yet.
+        const [connOpen, setConnOpen] = React.useState(null);
 
         const refresh = React.useCallback(async () => {
           setBusy("refresh");
@@ -209,6 +365,21 @@ window.__ModuleLoader__.load({
             setNote({ tone: "error", text: error.message });
           } finally {
             setBusy("");
+          }
+        }, []);
+
+        // A second read of the relay for the picker alone: it never blocks the
+        // status card, and an unreachable relay is already reported there.
+        const loadArchives = React.useCallback(async () => {
+          try {
+            const data = await callJson("/api/qtrans/archives");
+            const rows = data.rows || [];
+            setArchives(rows);
+            // A picked archive that was pruned in the meantime falls back to
+            // the live version rather than 404 on the next pull.
+            setPicked((current) => (current === "" || rows.some((row) => row.name === current) ? current : ""));
+          } catch {
+            setArchives([]);
           }
         }, []);
 
@@ -229,7 +400,9 @@ window.__ModuleLoader__.load({
         }, []);
 
         React.useEffect(() => {
-          if (settings) refresh();
+          if (!settings) return;
+          refresh();
+          loadArchives();
         }, [settings ? settings.webdav.url : null]);
 
         // One silent check when the page opens: a newer commit is worth a line,
@@ -252,16 +425,18 @@ window.__ModuleLoader__.load({
 
         const webdav = (settings && settings.webdav) || {};
         const include = (settings && settings.include) || {};
+        const keep = (settings && settings.keep) || {};
 
         const patch = (next) => setSettings({ ...settings, ...next });
         const patchWebdav = (part) => patch({ webdav: { ...webdav, ...part } });
         const patchInclude = (key, value) => patch({ include: { ...include, [key]: value } });
+        const patchKeep = (part) => patch({ keep: { ...keep, ...part } });
 
         const persist = async () => {
           const data = await callJson("/api/qtrans/settings", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ webdav, include }),
+            body: JSON.stringify({ webdav, include, keep }),
           });
           setSettings(data.settings);
           return data.settings;
@@ -272,6 +447,7 @@ window.__ModuleLoader__.load({
           setNote(null);
           try {
             await persist();
+            setConnOpen(false);
             setNote({ tone: "ok", text: t("saved") });
           } catch (error) {
             setNote({ tone: "error", text: error.message });
@@ -304,8 +480,12 @@ window.__ModuleLoader__.load({
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ force }),
             });
-            setNote({ tone: "ok", text: fill(t("uploaded"), { n: data.facts }) });
+            const lines = [fill(t("uploaded"), { n: data.facts })];
+            if (data.archive) lines.push(t("archives") + " +1 · " + data.archive);
+            for (const row of data.warnings || []) lines.push(row);
+            setNote({ tone: data.warnings && data.warnings.length ? "error" : "ok", text: lines.join("\n") });
             await refresh();
+            await loadArchives();
           } catch (error) {
             setNote({ tone: "error", text: error.message });
           } finally {
@@ -321,9 +501,11 @@ window.__ModuleLoader__.load({
             const data = await callJson("/api/qtrans/pull", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ force }),
+              body: JSON.stringify({ force, archive: picked }),
             });
-            const lines = [fill(t("wrote"), { n: data.wrote.length, m: data.removed.length })];
+            const lines = [];
+            if (data.restored) lines.push(fill(t("restored"), { name: data.archive }));
+            lines.push(fill(t("wrote"), { n: data.wrote.length, m: data.removed.length }));
             const reasonOf = {
               "entry-missing": "reasonMissing",
               "name-changed": "reasonName",
@@ -333,9 +515,13 @@ window.__ModuleLoader__.load({
             };
             for (const row of data.skipped || []) lines.push("  " + row.key + "（" + t(reasonOf[row.reason] || row.reason) + "）");
             for (const row of data.failed || []) lines.push("  " + row.key + ": " + row.error);
+            if (data.kept && data.kept.length > 0) lines.push(fill(t("keptLeft"), { n: data.kept.length }));
+            if (data.safety) lines.push(fill(t("safetySaved"), { name: data.safety }));
+            for (const row of data.warnings || []) lines.push(row);
             if (data.wrote.length > 0) lines.push(t("restart"));
             setNote({ tone: data.failed && data.failed.length ? "error" : "ok", text: lines.join("\n") });
             await refresh();
+            await loadArchives();
           } catch (error) {
             setNote({ tone: "error", text: error.message });
           } finally {
@@ -407,24 +593,53 @@ window.__ModuleLoader__.load({
           }
         };
 
-        const field = (label, hint, value, onChange) =>
+        // A panel is the page's unit: one heading, one job, no nested cards.
+        // Variadic, because a section usually has more than one row.
+        const panel = (titleKey, action, ...children) =>
           h(
-            "label",
-            { className: "qtr-field" },
-            h("span", { className: "qtr-label" }, t(label)),
-            h("input", {
-              className: "qtr-input",
-              value: value || "",
-              onChange: (event) => onChange(event.target.value),
-              spellCheck: false,
-            }),
-            hint ? h("span", { className: "qtr-hint" }, t(hint)) : null
+            "section",
+            { className: "qtr-panel", key: titleKey },
+            h("div", { className: "qtr-panel-head" }, h("span", { className: "qtr-panel-title" }, t(titleKey)), action || null),
+            ...children
           );
 
-        const toggle = (key, labelKey) =>
+        // Three numbers the page exists to answer: what is here, what the relay
+        // holds, and when the two last agreed.
+        const stat = (labelKey, value, tail, kind) =>
+          h(
+            "div",
+            { className: "qtr-stat" },
+            h("span", { className: "qtr-stat-label" }, t(labelKey)),
+            h("span", { className: "qtr-stat-value", "data-kind": kind }, value),
+            h("span", { className: "qtr-stat-tail", title: tail || "" }, tail || "")
+          );
+
+        const meter = (kind, labelKey, n) =>
+          h("span", { className: "qtr-meter", "data-kind": kind }, t(labelKey), h("b", null, String(n)));
+
+        const field = (labelKey, input) =>
           h(
             "label",
-            { className: "qtr-check" },
+            { className: "qtr-field" + (input.wide ? " qtr-field--wide" : "") },
+            h("span", { className: "qtr-label" }, t(labelKey)),
+            h("input", {
+              className: "qtr-input",
+              type: input.type || "text",
+              value: input.value || "",
+              placeholder: input.placeholder || "",
+              onChange: (event) => input.onChange(event.target.value),
+              spellCheck: false,
+              autoComplete: input.type === "password" ? "current-password" : "off",
+            }),
+            input.hint ? h("span", { className: "qtr-hint" }, input.hint) : null
+          );
+
+        // Chips, not a checkbox column: five short switches read as one row. The
+        // long form of each label lives in the tooltip rather than the chip.
+        const toggle = (key, labelKey, hintKey) =>
+          h(
+            "label",
+            { className: "qtr-chip", "data-on": include[key] ? "on" : undefined, title: hintKey ? t(hintKey) : undefined },
             h("input", {
               type: "checkbox",
               checked: Boolean(include[key]),
@@ -433,103 +648,242 @@ window.__ModuleLoader__.load({
             h("span", null, t(labelKey))
           );
 
+        const numberField = (label, value, min, max, onChange) =>
+          h(
+            "label",
+            { className: "qtr-field" },
+            h("span", { className: "qtr-label" }, t(label)),
+            h("input", {
+              className: "qtr-input",
+              type: "number",
+              min,
+              max,
+              value: value === undefined || value === null ? "" : String(value),
+              onChange: (event) => onChange(Number(event.target.value)),
+            })
+          );
+
+        // The picker is a radio list, not a menu: how many archives there are is
+        // itself the thing worth seeing, and the first row is always the live one.
+        const pick = (value, label, tail) =>
+          h(
+            "label",
+            { className: "qtr-pick", key: value || "live", "data-on": picked === value ? "on" : undefined },
+            h("input", {
+              type: "radio",
+              name: "qtrans-archive",
+              checked: picked === value,
+              onChange: () => setPicked(value),
+            }),
+            h("span", { className: "qtr-pick-label" }, label),
+            tail ? h("span", { className: "qtr-pick-tail" }, tail) : null
+          );
+
         if (!settings) {
-          return h("div", { className: "qtr-page" }, h("div", { className: "qtr-h" }, t("title")), h("p", { className: "qtr-p" }, note ? note.text : t("loading")));
+          return h(
+            "div",
+            { className: "qtr-page" },
+            h(
+              "header",
+              { className: "qtr-hero" },
+              h("span", { className: "qtr-hero-mark" }, h(QTransIcon, { size: 18 })),
+              h("div", { className: "qtr-hero-text" }, h("div", { className: "qtr-title" }, t("title")))
+            ),
+            panel("secStatus", null, h("div", { className: "qtr-panel-note" }, note ? note.text : t("loading")))
+          );
         }
 
         const counts = (status && status.diff && status.diff.counts) || {};
         const rows = (status && status.diff && status.diff.rows) || [];
         const local = (status && status.local) || {};
         const remote = status && status.remote;
+        const hasDiff = Boolean(status && status.diff);
         const label = { push: "actPush", pull: "actPull", conflict: "actConflict" };
+        const configured = Boolean(String(webdav.url || "").trim());
+        const connExpanded = connOpen === null ? !configured : connOpen;
+        // One dot, four meanings: nothing configured, unreachable, no snapshot, fine.
+        const tone = !configured ? "idle" : status && status.remoteError ? "error" : remote ? "ok" : "warn";
+        const toneKey = !configured ? "pillIdle" : status && status.remoteError ? "pillDown" : remote ? "pillReady" : "noRemote";
 
         return h(
           "div",
           { className: "qtr-page" },
-          h("div", { className: "qtr-h" }, t("title")),
-          h("p", { className: "qtr-p" }, t("desc")),
-
-          field("webdavUrl", "webdavUrlHint", webdav.url, (value) => patchWebdav({ url: value })),
-          field("username", null, webdav.username, (value) => patchWebdav({ username: value })),
-          field("passwordEnv", "passwordEnvHint", webdav.passwordEnv, (value) => patchWebdav({ passwordEnv: value })),
-          field("prefix", null, webdav.prefix, (value) => patchWebdav({ prefix: value })),
 
           h(
-            "div",
-            { className: "qtr-field" },
-            h("span", { className: "qtr-label" }, t("include")),
-            toggle("config", "incConfig"),
-            toggle("plugins", "incPlugins"),
-            toggle("instructions", "incInstructions"),
-            toggle("presets", "incPresets"),
-            toggle("skills", "incSkills")
-          ),
-
-          h(
-            "div",
-            { className: "qtr-row" },
-            h("button", { type: "button", className: "qtr-btn", onClick: save, disabled: Boolean(busy) }, busy === "save" ? t("saving") : t("save")),
-            h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: test, disabled: Boolean(busy) }, busy === "test" ? t("testing") : t("test")),
-            h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: refresh, disabled: Boolean(busy) }, busy === "refresh" ? t("refreshing") : t("refresh"))
-          ),
-
-          h(
-            "div",
-            { className: "qtr-card" },
+            "header",
+            { className: "qtr-hero" },
+            h("span", { className: "qtr-hero-mark" }, h(QTransIcon, { size: 18 })),
             h(
               "div",
-              { className: "qtr-line" },
-              h("b", null, t("localLine") + " "),
-              fill(t("facts"), { n: local.facts || 0 }),
-              (local.skipped || []).length > 0 ? " · " + fill(t("skippedCount"), { n: local.skipped.length }) : ""
+              { className: "qtr-hero-text" },
+              h("div", { className: "qtr-title" }, t("title")),
+              h("p", { className: "qtr-sub" }, t("desc"))
+            ),
+            h("span", { className: "qtr-pill", "data-tone": tone }, t(toneKey))
+          ),
+
+          // 1. What each side holds, and how far apart they are.
+          panel(
+            "secStatus",
+            h(
+              "button",
+              { type: "button", className: "qtr-btn qtr-btn--ghost qtr-btn--sm", onClick: refresh, disabled: Boolean(busy) },
+              busy === "refresh" ? t("refreshing") : t("refresh")
             ),
             h(
               "div",
-              { className: "qtr-line" },
-              h("b", null, t("remoteLine") + " "),
-              status && status.remoteError
-                ? status.remoteError
-                : remote
-                ? formatTime(remote.createdAt) + " · " + remote.originProfile + " · " + remote.platform + " · dsh " + (remote.dsh || "?") + " · " + fill(t("facts"), { n: remote.facts })
-                : t("noRemote")
+              { className: "qtr-stats" },
+              stat(
+                "localLine",
+                String(local.facts || 0),
+                (local.skipped || []).length > 0 ? fill(t("skippedCount"), { n: local.skipped.length }) : fill(t("facts"), { n: local.facts || 0 })
+              ),
+              stat(
+                "remoteLine",
+                remote ? String(remote.facts) : "—",
+                status && status.remoteError
+                  ? status.remoteError
+                  : remote
+                  ? formatTime(remote.createdAt) + " · " + remote.originProfile + " · dsh " + (remote.dsh || "?")
+                  : t("noRemote")
+              ),
+              stat("baseLine", status && status.baseAt ? formatTime(status.baseAt) : "—", meta ? t("profile") + " " + meta.profile + " · " + meta.home : "", "time")
             ),
-            h("div", { className: "qtr-line" }, h("b", null, t("baseLine") + " "), formatTime(status && status.baseAt)),
-            status && status.diff
-              ? h("div", { className: "qtr-line" }, fill(t("pending"), { push: counts.push || 0, pull: counts.pull || 0, conflict: counts.conflict || 0 }))
+            hasDiff
+              ? h(
+                  "div",
+                  { className: "qtr-meters" },
+                  meter("push", "actPush", counts.push || 0),
+                  meter("pull", "actPull", counts.pull || 0),
+                  meter("conflict", "actConflict", counts.conflict || 0)
+                )
               : null,
-            !status || !status.diff
-              ? null
-              : rows.length === 0
-              ? h("div", { className: "qtr-line" }, t("noDiff"))
-              : h(
+            hasDiff && rows.length === 0 ? h("div", { className: "qtr-panel-note" }, t("noDiff")) : null,
+            hasDiff && rows.length > 0
+              ? h(
                   "ul",
                   { className: "qtr-list" },
-                  rows.slice(0, 10).map((row) => h("li", { key: row.key }, h("code", null, t(label[row.action] || row.action)), row.key))
+                  rows.slice(0, 10).map((row) =>
+                    h("li", { key: row.key }, h("code", null, t(label[row.action] || row.action)), h("span", { title: row.key }, row.key))
+                  )
+                )
+              : null
+          ),
+
+          // 2. Where the relay is, and who this machine is to it. Setup, not
+          //    status: once it is filled in it folds to one line, and saving
+          //    folds it again.
+          panel(
+            "secConn",
+            h(
+              "button",
+              { type: "button", className: "qtr-btn qtr-btn--ghost qtr-btn--sm", onClick: () => setConnOpen(!connExpanded) },
+              connExpanded ? t("connCollapse") : t("connEdit")
+            ),
+            connExpanded
+              ? h(
+                  "div",
+                  { className: "qtr-grid" },
+                  field("webdavUrl", { wide: true, value: webdav.url, placeholder: t("webdavUrlHint"), onChange: (value) => patchWebdav({ url: value }) }),
+                  field("username", { value: webdav.username, onChange: (value) => patchWebdav({ username: value }) }),
+                  field("prefix", { value: webdav.prefix, onChange: (value) => patchWebdav({ prefix: value }) }),
+                  field("password", {
+                    wide: true,
+                    type: "password",
+                    value: webdav.password,
+                    hint: t(webdav.hasPassword ? "passwordSet" : "passwordHint"),
+                    onChange: (value) => patchWebdav({ password: value }),
+                  })
+                )
+              : h(
+                  "div",
+                  { className: "qtr-fold" },
+                  h("span", { className: "qtr-fold-main", title: configured ? webdav.url : "" }, configured ? webdav.url : t("connEmpty")),
+                  configured && webdav.username ? h("span", { className: "qtr-fold-tail" }, webdav.username) : null,
+                  configured && webdav.prefix ? h("span", { className: "qtr-fold-tail" }, webdav.prefix) : null
                 ),
-            meta ? h("div", { className: "qtr-line" }, t("profile") + " " + meta.profile + " · " + meta.home) : null
+            connExpanded
+              ? h(
+                  "div",
+                  { className: "qtr-row" },
+                  h("button", { type: "button", className: "qtr-btn", onClick: save, disabled: Boolean(busy) }, busy === "save" ? t("saving") : t("save")),
+                  h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: test, disabled: Boolean(busy) }, busy === "test" ? t("testing") : t("test")),
+                  h("span", { className: "qtr-hint" }, t("saveHint"))
+                )
+              : null
           ),
 
-          h(
-            "label",
-            { className: "qtr-check" },
-            h("input", { type: "checkbox", checked: force, onChange: (event) => setForce(event.target.checked) }),
-            h("span", null, t("force"))
+          // 3. What travels, how much history the relay keeps, and which version
+          //    the pull button below applies.
+          panel(
+            "secSync",
+            null,
+            h("div", { className: "qtr-label" }, t("include")),
+            h(
+              "div",
+              { className: "qtr-chips" },
+              toggle("config", "incConfig", "incConfigHint"),
+              toggle("plugins", "incPlugins", "incPluginsHint"),
+              toggle("instructions", "incInstructions", null),
+              toggle("presets", "incPresets", null),
+              toggle("skills", "incSkills", null)
+            ),
+            h(
+              "div",
+              { className: "qtr-keep" },
+              numberField("keepPerSlot", keep.perSlot, 0, 50, (value) => patchKeep({ perSlot: value })),
+              numberField("keepTotal", keep.total, 0, 200, (value) => patchKeep({ total: value }))
+            ),
+            h("div", { className: "qtr-hint" }, t("keepHint")),
+            h(
+              "div",
+              { className: "qtr-row" },
+              h("button", { type: "button", className: "qtr-btn", onClick: save, disabled: Boolean(busy) }, busy === "save" ? t("saving") : t("save")),
+              h("span", { className: "qtr-hint" }, t("saveSyncHint"))
+            ),
+            h("div", { className: "qtr-sep" }),
+            h("div", { className: "qtr-label" }, t("archives")),
+            h(
+              "div",
+              { className: "qtr-picks" },
+              pick("", t("archiveLive"), remote ? formatTime(remote.createdAt) : t("noRemote")),
+              archives.map((row) =>
+                pick(
+                  row.name,
+                  formatTime(row.at) + " · " + row.device + " · " + row.profile + (row.kind === "pre-restore" ? " · " + t("archiveSafety") : ""),
+                  row.bytes ? Math.max(1, Math.round(row.bytes / 1024)) + " KB" : ""
+                )
+              ),
+              archives.length === 0 ? h("div", { className: "qtr-panel-note" }, t("archiveNone")) : null
+            ),
+            h("div", { className: "qtr-hint" }, t("archivesHint")),
+            h(
+              "div",
+              { className: "qtr-row" },
+              h("button", { type: "button", className: "qtr-btn", onClick: push, disabled: Boolean(busy) }, busy === "push" ? t("pushing") : t("push")),
+              h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: pull, disabled: Boolean(busy) }, busy === "pull" ? t("pulling") : t("pull")),
+              h(
+                "label",
+                { className: "qtr-check" },
+                h("input", { type: "checkbox", checked: force, onChange: (event) => setForce(event.target.checked) }),
+                h("span", null, t("force"))
+              )
+            )
           ),
 
-          h(
-            "div",
-            { className: "qtr-row" },
-            h("button", { type: "button", className: "qtr-btn", onClick: push, disabled: Boolean(busy) }, busy === "push" ? t("pushing") : t("push")),
-            h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: pull, disabled: Boolean(busy) }, busy === "pull" ? t("pulling") : t("pull"))
-          ),
-
-          updateHint ? h("div", { className: "qtr-line" }, fill(t("updateBanner"), { list: updateHint })) : null,
-
-          h(
-            "div",
-            { className: "qtr-row" },
-            h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: checkUpdates, disabled: Boolean(busy) }, busy === "check" ? t("checkingUpdates") : t("checkUpdates")),
-            h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: applyUpdates, disabled: Boolean(busy) }, busy === "apply" ? t("applyingUpdates") : t("applyUpdates"))
+          // 4. This plugin updates itself; every other bundle stays in the plugin page.
+          panel(
+            "secUpdate",
+            null,
+            updateHint
+              ? h("div", { className: "qtr-panel-note", "data-tone": "warn" }, fill(t("updateBanner"), { list: updateHint }))
+              : null,
+            h(
+              "div",
+              { className: "qtr-row" },
+              h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: checkUpdates, disabled: Boolean(busy) }, busy === "check" ? t("checkingUpdates") : t("checkUpdates")),
+              h("button", { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: applyUpdates, disabled: Boolean(busy) }, busy === "apply" ? t("applyingUpdates") : t("applyUpdates"))
+            )
           ),
 
           note ? h("div", { className: "qtr-note", "data-tone": note.tone }, note.text) : null
@@ -537,12 +891,23 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // The sidebar row and the main panel it selects share one id: the row's
+    // label is the page's name, and selecting a row without a registered main
+    // entry throws inside the layout.
+    const PANEL_ID = "qtrans";
+
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, DICT), NS + ": locale");
       const t = ctx.locale.bind(NS);
       styles(ctx);
 
       const Settings = makeSettings(t);
+
+      // A whole page, not a form inside a card: the main panel hands the
+      // occupant its full height and no padding, so the screen scrolls itself.
+      const Page = function QTransPage() {
+        return h("div", { className: "qtr-screen" }, h(Settings));
+      };
 
       ctx.slots.inject("plugins.bundle.config", () =>
         ctx.slots.register(
@@ -552,6 +917,26 @@ window.__ModuleLoader__.load({
             locale: NS,
           },
           Settings
+        )
+      );
+
+      ctx.slots.inject("main", () =>
+        ctx.slots.register({ name: "main", key: PANEL_ID, locale: NS }, Page)
+      );
+
+      // Tail of the panel list: dsh-context also registers order 20, and equal
+      // orders fall back to registration order — this bundle loads after it, so
+      // the row lands below. The Plugins row sits at 0.
+      ctx.slots.inject("sidebar.panellist", () =>
+        ctx.slots.register(
+          {
+            name: "sidebar.panellist",
+            id: PANEL_ID,
+            order: 20,
+            locale: NS,
+            label: () => t("panel"),
+          },
+          QTransIcon
         )
       );
     }

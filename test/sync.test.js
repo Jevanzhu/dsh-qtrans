@@ -137,6 +137,26 @@ function startDav() {
       res.writeHead(204).end();
       return;
     }
+    // A multistatus listing of one collection's direct members: all the archive
+    // picker ever asks a relay for.
+    if (req.method === 'PROPFIND') {
+      const base = key.replace(/\/+$/, '');
+      const member = (name) =>
+        '<d:response><d:href>' + name + '</d:href><d:propstat><d:prop><d:resourcetype/>' +
+        '<d:getcontentlength>' + Buffer.byteLength(store.get(name) || '') + '</d:getcontentlength>' +
+        '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+      const self =
+        '<d:response><d:href>' + base + '/</d:href><d:propstat><d:prop>' +
+        '<d:resourcetype><d:collection/></d:resourcetype></d:prop>' +
+        '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
+      const members = [...store.keys()]
+        .filter((name) => name.startsWith(base + '/') && name.slice(base.length + 1).indexOf('/') === -1)
+        .map(member)
+        .join('');
+      res.writeHead(207, { 'content-type': 'application/xml; charset=utf-8' });
+      res.end('<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:">' + self + members + '</d:multistatus>');
+      return;
+    }
     res.writeHead(405).end();
   });
   return new Promise((resolve) => {
@@ -297,6 +317,121 @@ async function testPing() {
   }
 }
 
+/** Archive names carry milliseconds, so two pushes a moment apart are two archives. */
+function tick(ms) {
+  return new Promise((done) => setTimeout(done, ms));
+}
+
+async function testPushWritesArchive() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', {});
+    write(a.home, 'AGENTS.md', '# archived\n');
+    const pushed = await port.push(a.ctx, a.where, settings, {});
+
+    assert.match(pushed.archive, /^\d{8}T\d{9}Z__[^_]+__desktop__push\.json$/, '档名：时间__设备__profile__种类');
+    const file = '/dav/qtrans/archive/' + pushed.archive;
+    assert.equal(dav.store.has(file), true, '每次上传都留一份');
+    assert.equal(JSON.parse(dav.store.get(file)).facts['instruction:AGENTS.md'], '# archived\n', '档里就是这次上传的事实');
+
+    const listed = await port.archives(settings);
+    assert.equal(listed.rows.length, 1);
+    assert.equal(listed.rows[0].name, pushed.archive);
+    assert.equal(listed.rows[0].kind, 'push');
+    assert.equal(listed.rows[0].profile, 'desktop');
+    assert.ok(listed.rows[0].bytes > 0, 'PROPFIND 顺带给出体积');
+    assert.deepEqual(listed.keep, { perSlot: 5, total: 30 }, '默认每档位 5 份，共 30 份');
+  } finally {
+    await dav.close();
+  }
+}
+
+async function testArchivePruneKeepsTheQuota() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    settings.keep = { perSlot: 2, total: 5 };
+    const a = machine('a', {});
+    const made = [];
+    for (let round = 0; round < 4; round += 1) {
+      write(a.home, 'AGENTS.md', '# round ' + round + '\n');
+      made.push((await port.push(a.ctx, a.where, settings, {})).archive);
+      await tick(5);
+    }
+
+    const listed = await port.archives(settings);
+    assert.deepEqual(listed.rows.map((row) => row.name), [made[3], made[2]], '每个档位只留最新的两份');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + made[0]), false, '最老的两份被删掉');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + made[1]), false);
+    assert.equal(JSON.parse(dav.store.get('/dav/qtrans/archive/' + made[3])).facts['instruction:AGENTS.md'], '# round 3\n');
+  } finally {
+    await dav.close();
+  }
+}
+
+async function testArchiveOffWritesNothing() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    settings.keep = { perSlot: 0, total: 0 };
+    const a = machine('a', {});
+    write(a.home, 'AGENTS.md', '# no archive\n');
+    const pushed = await port.push(a.ctx, a.where, settings, {});
+
+    assert.equal(pushed.archive, '');
+    assert.deepEqual(await port.archives(settings), { prefix: 'qtrans', keep: { perSlot: 0, total: 0 }, rows: [] }, '关掉就是一份都不写');
+    assert.equal(dav.store.has('/dav/qtrans/state.json'), true, '关掉存档不影响正常上传');
+  } finally {
+    await dav.close();
+  }
+}
+
+async function testRestoreArchive() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', { rows: [{ ...ENTRY, config: { model: 'v1' } }] });
+    write(a.home, 'AGENTS.md', '# v1\n');
+    const first = await port.push(a.ctx, a.where, settings, {});
+    await tick(5);
+
+    // Move the relay on, so the archive is not simply the newest state.
+    a.rows[0].config = { model: 'v2' };
+    write(a.home, 'AGENTS.md', '# v2\n');
+    await port.push(a.ctx, a.where, settings, {});
+
+    const b = machine('b', {
+      rows: [
+        { ...ENTRY, config: { model: 'v2' } },
+        { id: 'b-only', name: 'b-only', config: { a: 1 } },
+      ],
+    });
+    write(b.home, 'skills/b-only/SKILL.md', '# b only\n');
+    await port.pull(b.ctx, b.where, settings, {});
+    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# v2\n');
+
+    const back = await port.pull(b.ctx, b.where, settings, { archive: first.archive });
+    assert.equal(back.restored, true);
+    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# v1\n', '文件回到档里那一版');
+    assert.deepEqual(b.rows[0].config, { model: 'v1' }, '配置整条换成档里的值');
+    assert.deepEqual(back.removed, ['skill:skills/b-only/SKILL.md'], '档里没有的文件被删掉');
+    assert.deepEqual(back.kept, ['config:b-only'], '配置事实删不掉，留着并报出来');
+
+    assert.match(back.safety, /__pre-restore\.json$/, '恢复前先留一份');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + back.safety), true, '恢复错了还能回来');
+    assert.equal(JSON.parse(dav.store.get('/dav/qtrans/archive/' + back.safety)).facts['instruction:AGENTS.md'], '# v2\n');
+
+    const status = await port.status(b.ctx, b.where, settings);
+    assert.equal(status.diff.counts.conflict, 0, '基准跟着换成该档，恢复本身不算冲突');
+    assert.equal(status.diff.counts.pull, 2, '配置与指令落后于中转站，等着下次上传');
+
+    await assert.rejects(() => port.pull(b.ctx, b.where, settings, { archive: '../state.json' }), /存档名不认识/);
+  } finally {
+    await dav.close();
+  }
+}
+
 const tests = [
   testPushThenPull,
   testConflictStopsPull,
@@ -305,6 +440,10 @@ const tests = [
   testPullWithoutRemote,
   testUnconfigured,
   testPing,
+  testPushWritesArchive,
+  testArchivePruneKeepsTheQuota,
+  testArchiveOffWritesNothing,
+  testRestoreArchive,
 ];
 
 (async () => {

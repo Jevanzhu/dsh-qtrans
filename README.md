@@ -10,7 +10,7 @@
 dsh plugin --profile web add github:Jevanzhu/dsh-qtrans
 ```
 
-页面里走 插件 → 添加插件，填同一个地址；桌面端只能用页面。装完完全退出 DSH 再启动。不钉提交时插件页没有「更新」按钮，用 `/qtrans update` 升级。
+页面里走 插件 → 添加插件，填同一地址（桌面端只能走页面）。装完完全退出 DSH 再启动。
 
 ## 搬什么
 
@@ -26,7 +26,7 @@ dsh plugin --profile web add github:Jevanzhu/dsh-qtrans
 
 ## 界面
 
-设置 → 插件 → **DSH 跃迁**：连接信息、远端目录、五组范围；状态卡片列事实条数与逐条差异；按钮是保存、测试连接、刷新、上传、拉取、检查更新、更新插件与「允许覆盖」。界面走 `/api/qtrans/*`，与命令共用 `lib/port.js`。
+左栏 **跃迁** 是一页四块：状态（本机、中转站、上次同步三个数，附差异条数与明细）、连接（地址、用户名、远端目录、密码，连着保存与测试；填好即收起）、同步（五组范围、两个保留档数、保存、存档选择、上传/拉取/允许覆盖）、插件更新。插件页该 bundle 详情里是同一面板，界面走 `/api/qtrans/*`。
 
 ## 命令
 
@@ -35,10 +35,18 @@ dsh plugin --profile web add github:Jevanzhu/dsh-qtrans
 | `/qtrans status` | 本机、中转站与上次同步的差异 |
 | `/qtrans push [--force]` | 把本机事实上传 |
 | `/qtrans pull [--force]` | 拉取并按本机版本填进来 |
+| `/qtrans archives` | 列出中转站上的存档 |
+| `/qtrans restore <存档名>` | 回到某一个存档 |
 | `/qtrans ping` | 测试 WebDAV 可达性 |
 | `/qtrans update [--check]` | 更新由 Git 提交安装的插件 |
 
-设置写在 `~/.dsh-qtrans/settings.json`；上次同步的事实存在同目录的 `base.json`。
+设置写在 `~/.dsh/qtrans/settings.json`，密码在同目录 `credentials.json`（0600）；上次同步事实存 `base.json`。
+
+## 存档
+
+每次上传成功，同一份快照再往 `<远端目录>/archive/` 写一份，名字是 `时间__设备__profile__种类.json`。默认拉取读的是中转站当前版本，也就是最新档；在面板里选一个旧档再拉取就是回到那一刻——先把本机现在的状态存成 `pre-restore` 档，再把基准换成该档，档里没有的文件顺手删掉。配置与插件条目没有「删除」这回事，多出来的留着并报出来。
+
+保留量两档：每个 设备·profile 留几份（默认 5），总共留几份（默认 30），都设成 0 就是不留档。剪枝要列目录，所以中转站得支持 PROPFIND。
 
 ## 不猜
 
@@ -50,10 +58,10 @@ dsh plugin --profile web add github:Jevanzhu/dsh-qtrans
 
 ## 测试
 
-`pnpm test` 跑五个套件（事实与三方比较、端到端同步、路由契约、插件更新、跨 profile），`pnpm check` 跑文档门禁。
+`pnpm test` 跑五个套件，`pnpm check` 跑文档门禁。
 
 ## 已知限制
 
 - 更新只接受更高的版本号；同版本的新提交只报告。
-- 中转站只支持 WebDAV；不做服务端与账号体系。
+- 中转站只支持 WebDAV，且要支持 PROPFIND——没有它就列不出存档，也就剪不了枝。不做服务端与账号体系。
 - 只管理声明了 bundle patch 的插件。
