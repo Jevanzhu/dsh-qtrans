@@ -55,15 +55,23 @@ function describeStatus(result) {
     lines.push('差异未知：中转站不可达');
     return lines.join('\n');
   }
+  if (result.remote && result.remote.outOfScope > 0) {
+    lines.push('中转站另有 ' + result.remote.outOfScope + ' 条不在同步范围，不会落地');
+  }
   const counts = result.diff.counts;
-  lines.push('待上传 ' + counts.push + '，待拉取 ' + counts.pull + '，冲突 ' + counts.conflict);
-  for (const row of result.diff.rows.slice(0, 12)) lines.push('  ' + row.action + '  ' + row.key);
+  lines.push('待上传 ' + counts.push + '，待拉取 ' + counts.pull + '，挂起 ' + counts.conflict);
+  for (const row of result.diff.rows.slice(0, 12)) {
+    lines.push('  ' + row.action + '  ' + row.key + (row.note ? '（' + row.note + '）' : ''));
+  }
   return lines.join('\n');
 }
 
 function describePush(result) {
   const lines = ['已上传 ' + result.facts + ' 条事实 → ' + result.key];
   if (result.forced) lines.push('（强制覆盖，中转站原有 ' + (result.diff.counts.pull + result.diff.counts.conflict) + ' 项改动被盖掉）');
+  for (const row of result.resolved || []) lines.push('  按版本  ' + row.key + '（' + row.note + '）');
+  for (const row of result.pending || []) lines.push('  挂起  ' + row.key + '（' + row.note + '）');
+  if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（不在同步范围，或只是本机路径）');
   if (result.skipped.length > 0) lines.push('跳过: ' + result.skipped.join('；'));
   return lines.join('\n');
 }
@@ -113,6 +121,9 @@ function describePull(result) {
     lines.push('  跳过  ' + row.key + '（' + (row.detail || row.reason) + '）');
   }
   for (const row of result.failed) lines.push('  失败  ' + row.key + ': ' + row.error);
+  for (const row of result.resolved || []) lines.push('  按版本  ' + row.key + '（' + row.note + '）');
+  for (const row of result.pending || []) lines.push('  挂起  ' + row.key + '（' + row.note + '）');
+  if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（不在同步范围，或只是本机路径）');
   lines.push(
     '来自 ' +
       (result.source.originProfile || '?') +

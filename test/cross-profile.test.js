@@ -17,7 +17,7 @@ const port = require('../lib/port.js');
 const state = require('../lib/state.js');
 const { clone, run, startDav, write } = require('./support.js');
 
-const ALL = { config: true, plugins: true, instructions: true, presets: true, skills: true };
+const ALL = { config: true, plugins: true, instructions: true, skills: true };
 const SHA = 'a4e6c518c85876791612ec31b4816d25c0ccd6ae';
 const PURGE = 'github:kingcharleslzy-ai/dsh-purge#' + SHA;
 const INDEX_A = 'https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json';

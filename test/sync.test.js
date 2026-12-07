@@ -14,7 +14,7 @@ const homeLib = require('../lib/home.js');
 const port = require('../lib/port.js');
 const { clone, run, startDav, write } = require('./support.js');
 
-const ALL = { config: true, plugins: true, instructions: true, presets: true, skills: true };
+const ALL = { config: true, plugins: true, instructions: true, skills: true };
 
 function machine(prefix, options) {
   const settings = options || {};
@@ -110,10 +110,9 @@ async function testPushThenPull() {
       'config:agent-default-model',
       'instruction:AGENTS.md',
       'plugin:dsh-context',
-      'preset:.agent-presets/x/preset.yml',
       'skill:skills/demo/SKILL.md',
     ]);
-    assert.equal(pushed.facts, 5);
+    assert.equal(pushed.facts, 4);
 
     const b = machine('b', { rows: [{ ...ENTRY, config: {} }], bundles: [] });
     fs.rmSync(path.join(b.home, 'AGENTS.md'), { force: true });
@@ -131,13 +130,18 @@ async function testPushThenPull() {
     assert.equal(fs.readFileSync(path.join(b.home, 'skills/demo/SKILL.md'), 'utf8'), '# demo\n');
 
     const status = await port.status(b.ctx, b.where, settings);
-    assert.deepEqual(status.diff.counts, { same: 5, push: 0, pull: 0, conflict: 0 });
+    assert.deepEqual(status.diff.counts, { same: 4, push: 0, pull: 0, conflict: 0 });
   } finally {
     await dav.close();
   }
 }
 
-async function testConflictStopsPull() {
+/**
+ * A fact both sides changed is held, not put in the way of the others: the pull
+ * lands everything else and says which one it left alone. `--force` still means
+ * the relay wins outright.
+ */
+async function testConflictIsHeldOnPull() {
   const dav = await startDav();
   try {
     const settings = settingsOf(dav.url);
@@ -153,10 +157,78 @@ async function testConflictStopsPull() {
     write(a.home, 'AGENTS.md', '# from A again\n');
     await port.push(a.ctx, a.where, settings, { force: true });
 
-    await assert.rejects(() => port.pull(b.ctx, b.where, settings, {}), /两边都改过且不一样/);
+    const held = await port.pull(b.ctx, b.where, settings, {});
+    assert.deepEqual(held.pending.map((row) => row.key), ['instruction:AGENTS.md'], '挂起而不是整次停下');
+    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n', '本机那份留着');
+
     const forced = await port.pull(b.ctx, b.where, settings, { force: true });
     assert.deepEqual(forced.wrote, ['instruction:AGENTS.md']);
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from A again\n');
+  } finally {
+    await dav.close();
+  }
+}
+
+/** The mirror image: an upload publishes everything it can and holds the rest. */
+async function testHeldConflictDoesNotStopPush() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', {});
+    write(a.home, 'AGENTS.md', '# base\n');
+    await port.push(a.ctx, a.where, settings, {});
+
+    const b = machine('b', {});
+    fs.rmSync(path.join(b.home, 'AGENTS.md'), { force: true });
+    await port.pull(b.ctx, b.where, settings, {});
+
+    write(a.home, 'AGENTS.md', '# from A\n');
+    await port.push(a.ctx, a.where, settings, {});
+    write(b.home, 'AGENTS.md', '# from B\n');
+
+    const pushed = await port.push(b.ctx, b.where, settings, {});
+    assert.deepEqual(pushed.pending.map((row) => row.key), ['instruction:AGENTS.md'], '两边都改过的一条挂起，不挡上传');
+    assert.match(dav.store.get('/dav/qtrans/state.json'), /# from A/, '中转站那条原样留着');
+    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n', '本机那份也没被改');
+
+    const status = await port.status(b.ctx, b.where, settings);
+    assert.deepEqual(status.diff.counts, { same: 0, push: 1, pull: 0, conflict: 0 }, '挂着的一条下次仍显示为待上传');
+  } finally {
+    await dav.close();
+  }
+}
+
+/**
+ * Two machines on different versions of one plugin disagree, and the version
+ * settles it: the newer one wins wherever it lives, without a person or a flag.
+ */
+async function testVersionSettlesAPluginDisagreement() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', { bundles: [{ name: 'dsh-context', installed: true, enabled: true, source: 'dsh-context@0.90.0' }] });
+    await port.push(a.ctx, a.where, settings, {});
+
+    const b = machine('b', { bundles: [] });
+    await port.pull(b.ctx, b.where, settings, {});
+    assert.deepEqual(b.calls.installs.map((call) => call.spec), ['dsh-context@0.90.0']);
+
+    a.bundles[0].source = 'dsh-context@0.92.0';
+    await port.push(a.ctx, a.where, settings, {});
+    b.bundles.push({ name: 'dsh-context', installed: true, enabled: true, source: 'dsh-context@0.91.0' });
+
+    const pushed = await port.push(b.ctx, b.where, settings, {});
+    assert.deepEqual(pushed.pending, [], '版本能判的分歧不该挂起');
+    assert.deepEqual(pushed.resolved, [{ key: 'plugin:dsh-context', action: 'pull', note: '中转站的 0.92.0 比本机的 0.91.0 新' }]);
+    assert.equal(
+      JSON.parse(dav.store.get('/dav/qtrans/state.json')).facts['plugin:dsh-context'].spec,
+      'dsh-context@0.92.0',
+      '旧版本不能把中转站推回去'
+    );
+
+    const pulled = await port.pull(b.ctx, b.where, settings, {});
+    assert.deepEqual(pulled.wrote, ['plugin:dsh-context']);
+    assert.deepEqual(b.calls.installs.map((call) => call.spec).slice(-1), ['dsh-context@0.92.0']);
   } finally {
     await dav.close();
   }
@@ -492,7 +564,9 @@ async function testAbortSignalReachesTheRelay() {
 
 const tests = [
   testPushThenPull,
-  testConflictStopsPull,
+  testConflictIsHeldOnPull,
+  testHeldConflictDoesNotStopPush,
+  testVersionSettlesAPluginDisagreement,
   testDeclinedFactStaysOut,
   testPushRefusesToClobber,
   testPullWithoutRemote,

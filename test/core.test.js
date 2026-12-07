@@ -14,12 +14,14 @@ const files = require('../lib/files.js');
 const homeLib = require('../lib/home.js');
 const materialize = require('../lib/materialize.js');
 const planLib = require('../lib/plan.js');
+const scope = require('../lib/scope.js');
 const settingsLib = require('../lib/settings.js');
 const state = require('../lib/state.js');
+const verdict = require('../lib/verdict.js');
 const webdav = require('../lib/webdav.js');
 const { clone, run, write } = require('./support.js');
 
-const ALL = { config: true, plugins: true, instructions: true, presets: true, skills: true };
+const ALL = { config: true, plugins: true, instructions: true, skills: true };
 
 function machine(options) {
   const settings = options || {};
@@ -28,7 +30,11 @@ function machine(options) {
   fs.mkdirSync(path.join(home, 'profiles', 'desktop'), { recursive: true });
   write(home, 'AGENTS.md', '# rules\n');
   write(home, 'skills/demo/SKILL.md', '# demo\n');
+  // Neither of these travels any more: the preset directory is legacy, and the
+  // injection file belongs to one third-party plugin. They stay on disk so the
+  // capture tests can prove they are left out.
   write(home, '.agent-presets/x/preset.yml', 'id: x\n');
+  write(home, 'prompt-inject.md', 'inject\n');
 
   const rows = settings.rows || [];
   const bundles = settings.bundles || [];
@@ -129,12 +135,84 @@ async function testCapturePluginsAndFiles() {
   assert.equal(Object.hasOwn(doc.facts, 'plugin:dsh-web-app'), false, '随 DSH 装的包不算本 profile 的依赖');
   assert.equal(doc.facts['instruction:AGENTS.md'], '# rules\n');
   assert.equal(doc.facts['skill:skills/demo/SKILL.md'], '# demo\n');
-  assert.equal(doc.facts['preset:.agent-presets/x/preset.yml'], 'id: x\n');
+  assert.deepEqual(
+    Object.keys(doc.facts).filter((key) => key.indexOf('preset:') === 0 || key.indexOf('instruction:prompt-inject') === 0),
+    [],
+    '旧预设目录与注入正文都不进快照'
+  );
+}
+
+/** A plugin installed from a path on this disk is not a fact another machine can use. */
+async function testLocalSpecStaysHome() {
+  const box = machine({
+    bundles: [
+      { name: 'dsh-qtrans', installed: true, enabled: true, source: 'link:G:/02_Workspace/01_Codes/DSH-QTrans' },
+      { name: 'dsh-context', installed: true, enabled: true, source: 'dsh-context@0.91.0' },
+    ],
+  });
+  const doc = await state.capture(box.ctx, box.where, ALL);
+  assert.equal(Object.hasOwn(doc.facts, 'plugin:dsh-qtrans'), false, '本机路径不进快照');
+  assert.equal(doc.facts['plugin:dsh-context'].spec, 'dsh-context@0.91.0');
+  assert.ok(
+    doc.skipped.some((row) => row.indexOf('dsh-qtrans') !== -1 && row.indexOf('本机路径') !== -1),
+    '不进快照也要说一声，不然看起来像是丢了一条'
+  );
+}
+
+/** The scope decides both directions, and says which keys it left out. */
+function testScopeKeepsOnlyWhatTravels() {
+  const relay = {
+    'config:a': { name: 'a', config: { x: 1 } },
+    'plugin:linky': { spec: 'link:G:/work/linky', enabled: true },
+    'plugin:ctx': { spec: 'ctx@1.0.0', enabled: true },
+    'preset:.agent-presets/x/preset.yml': 'id: x\n',
+    'skill:skills/a/SKILL.md': '# a\n',
+  };
+  const kept = scope.filter(relay, { config: false, plugins: true, instructions: true, skills: true });
+  assert.deepEqual(Object.keys(kept.facts).sort(), ['plugin:ctx', 'skill:skills/a/SKILL.md'], '关掉的组与本机路径都不落地');
+  assert.deepEqual(
+    kept.dropped.map((row) => row.key).sort(),
+    ['config:a', 'plugin:linky', 'preset:.agent-presets/x/preset.yml'],
+    '丢掉哪几条要说出来'
+  );
+}
+
+/** A plugin fact carries its own order, so a version can settle what a base cannot. */
+function testPlanSettlesPluginVersions() {
+  const base = { 'plugin:ctx': { spec: 'ctx@0.90.0', enabled: true } };
+  const at = (spec) => ({ 'plugin:ctx': { spec, enabled: true } });
+  const options = { resolve: verdict.resolve };
+
+  const behind = planLib.compare(base, at('ctx@0.91.0'), at('ctx@0.92.0'), {}, options);
+  assert.deepEqual(
+    behind.rows,
+    [{ key: 'plugin:ctx', action: 'pull', resolved: true, note: '中转站的 0.92.0 比本机的 0.91.0 新' }],
+    '两边都改过时按版本取高的'
+  );
+  assert.equal(behind.counts.conflict, 0, '版本能判的就不进挂起');
+
+  const ahead = planLib.compare(base, at('ctx@0.93.0'), at('ctx@0.92.0'), {}, options);
+  assert.equal(ahead.rows[0].action, 'push', '本机版本更高就往上传');
+
+  assert.deepEqual(planLib.compare(base, at('ctx@0.90.0'), at('ctx@0.90.0'), {}, options).rows, [
+    { key: 'plugin:ctx', action: 'same' },
+  ]);
+  assert.deepEqual(verdict.plugins({ spec: 'ctx@1.0.0' }, { spec: 'other@2.0.0' }), null, '不是同一个包不比');
+  assert.deepEqual(verdict.plugins({ spec: 'ctx@1.0.0-rc.1' }, { spec: 'ctx@1.0.0-rc.2' }), null, '同版本的预发布谁新说不准');
+
+  const git = planLib.compare(
+    { 'plugin:g': { spec: 'github:a/b#1111111', enabled: true } },
+    { 'plugin:g': { spec: 'github:a/b#2222222', enabled: true } },
+    { 'plugin:g': { spec: 'github:a/b#3333333', enabled: true } },
+    {},
+    options
+  );
+  assert.equal(git.rows[0].action, 'conflict', '提交号没有可比的大小，仍然挂起');
 }
 
 async function testCaptureHonoursInclude() {
   const box = machine({});
-  const doc = await state.capture(box.ctx, box.where, { config: false, plugins: false, instructions: true, presets: false, skills: false });
+  const doc = await state.capture(box.ctx, box.where, { config: false, plugins: false, instructions: true, skills: false });
   assert.deepEqual(Object.keys(doc.facts), ['instruction:AGENTS.md']);
 }
 
@@ -144,7 +222,7 @@ async function testCaptureWithoutServices() {
   const kinds = doc.facts ? Object.keys(doc.facts) : [];
   assert.equal(kinds.some((key) => key.indexOf('config:') === 0 || key.indexOf('plugin:') === 0), false, '缺服务时不能凭空宣布没有配置');
   assert.equal(doc.skipped.length, 2, '两个缺掉的服务各自报一行');
-  assert.equal(kinds.length, 3, '文件那一半不依赖 Host 服务');
+  assert.equal(kinds.length, 2, '文件那一半不依赖 Host 服务');
 }
 
 /**
@@ -214,7 +292,7 @@ function testStateDirLivesInHome() {
   assert.match(fs.readFileSync(path.join(kept.stateDir, 'settings.json'), 'utf8'), /dav\.example/, '新的那份留在原地');
   assert.equal(fs.existsSync(twinLegacy), true, '有冲突时老目录原样留着');
 
-  // 插件自己的目录不出去：文件组只按名字读 skills/ 与 .agent-presets/。
+  // 插件自己的目录不出去：文件组只按名字读 AGENTS.md 与 skills/。
   return state.capture({}, kept, ALL).then((doc) => {
     assert.equal(
       Object.keys(doc.facts).some((key) => key.indexOf('settings.json') !== -1),
@@ -407,12 +485,15 @@ const tests = [
   testCaptureConfig,
   testCaptureMarketIndexes,
   testCapturePluginsAndFiles,
+  testLocalSpecStaysHome,
+  testScopeKeepsOnlyWhatTravels,
   testCaptureHonoursInclude,
   testCaptureWithoutServices,
   testCaptureThroughCordisContext,
   testStateDirLivesInHome,
   testPlan,
   testPlanConflictAndDeletion,
+  testPlanSettlesPluginVersions,
   testPlanSkipsDeclined,
   testMaterializeConfig,
   testMaterializePlugin,

@@ -172,7 +172,8 @@ async function testPushAndPullOverHttp() {
   }
 }
 
-async function testConflictSurfacesAsError() {
+/** A held conflict is a result the page renders, not a failed request. */
+async function testHeldConflictComesBackOk() {
   const dav = await startDav();
   try {
     const a = machine('a', { agents: '# from A\n' });
@@ -188,9 +189,13 @@ async function testConflictSurfacesAsError() {
     write(a.home, 'AGENTS.md', '# from A again\n');
     await call(a, '/push', settingsBody({ force: true }));
 
-    const refused = await json(await call(b, '/pull', settingsBody({})));
-    assert.equal(refused.ok, false);
-    assert.match(refused.error, /两边都改过且不一样|不能拉取/);
+    const held = await json(await call(b, '/pull', settingsBody({})));
+    assert.equal(held.ok, true, '挂起是结果，不是请求失败');
+    assert.deepEqual(held.pending.map((row) => row.key), ['instruction:AGENTS.md']);
+    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n');
+
+    const after = await json(await call(b, '/status', { method: 'GET' }));
+    assert.equal(after.diff.counts.push, 1, '顶着的一条下次仍算本机待上传');
   } finally {
     await dav.close();
   }
@@ -415,7 +420,7 @@ const tests = [
   testSettingsRoundTrip,
   testStatusUnconfigured,
   testPushAndPullOverHttp,
-  testConflictSurfacesAsError,
+  testHeldConflictComesBackOk,
   testWithoutCarrier,
   testUpdateWithoutManager,
 ];

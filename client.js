@@ -40,8 +40,7 @@ window.__ModuleLoader__.load({
         incConfigHint: "模型、API 提供方、插件市场索引源",
         incPlugins: "插件",
         incPluginsHint: "按确切版本安装，本平台解析",
-        incInstructions: "指令文件",
-        incPresets: "Agent 预设",
+        incInstructions: "全局指令",
         incSkills: "技能",
         save: "保存",
         saving: "保存中…",
@@ -83,7 +82,9 @@ window.__ModuleLoader__.load({
         reasonSame: "已经一致",
         actPush: "待上传",
         actPull: "待拉取",
-        actConflict: "冲突",
+        actConflict: "挂起",
+        heldWhy: "两边都改过，取值不同，等你决定",
+        outOfScope: "另有 {n} 条不在同步范围",
         profile: "profile",
         archives: "中转站存档",
         archivesHint: "默认用中转站当前版本；选一个旧档就是回到那一刻",
@@ -125,8 +126,7 @@ window.__ModuleLoader__.load({
         incConfigHint: "Models, providers, plugin index sources",
         incPlugins: "Plugins",
         incPluginsHint: "Exact versions, resolved for this platform",
-        incInstructions: "Instruction files",
-        incPresets: "Agent presets",
+        incInstructions: "Global instructions",
         incSkills: "Skills",
         save: "Save",
         saving: "Saving…",
@@ -168,7 +168,9 @@ window.__ModuleLoader__.load({
         reasonSame: "already the same",
         actPush: "to upload",
         actPull: "to pull",
-        actConflict: "conflict",
+        actConflict: "held",
+        heldWhy: "both sides changed it; waiting for you",
+        outOfScope: "{n} more on the relay are outside the scope",
         profile: "profile",
         archives: "Relay archives",
         archivesHint: "The relay's current version is the default; an older one takes you back to that moment",
@@ -223,7 +225,9 @@ window.__ModuleLoader__.load({
 .qtr-meter[data-kind="conflict"] b{color:var(--dsw-alias-state-error-primary)}
 
 .qtr-list{display:grid;gap:0;margin:0;padding:0;list-style:none;max-height:200px;overflow:auto}
-.qtr-list li{display:flex;align-items:baseline;gap:8px;min-width:0;padding:5px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1)}
+.qtr-list li{display:grid;gap:2px;min-width:0;padding:5px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1)}
+.qtr-row-main{display:flex;align-items:baseline;gap:8px;min-width:0}
+.qtr-row-note{color:var(--dsw-alias-label-tertiary)}
 .qtr-list li:first-child{border-top:none}
 .qtr-list code{flex:none;min-width:52px;font-family:var(--ds-font-family-code);font-size:10px;color:var(--dsw-alias-label-tertiary)}
 .qtr-list span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -493,6 +497,8 @@ window.__ModuleLoader__.load({
             const lines = [fill(t("uploaded"), { n: data.facts })];
             if (data.archive) lines.push(t("archives") + " +1 · " + data.archive);
             for (const row of data.warnings || []) lines.push(row);
+            for (const row of data.resolved || []) lines.push("  " + row.key + " · " + row.note);
+            for (const row of data.pending || []) lines.push("  " + row.key + " · " + t("heldWhy"));
             setNote({ tone: data.warnings && data.warnings.length ? "error" : "ok", text: lines.join("\n") });
             await refresh();
             await loadArchives();
@@ -530,6 +536,8 @@ window.__ModuleLoader__.load({
             if (data.kept && data.kept.length > 0) lines.push(fill(t("keptLeft"), { n: data.kept.length }));
             if (data.safety) lines.push(fill(t("safetySaved"), { name: data.safety }));
             for (const row of data.warnings || []) lines.push(row);
+            for (const row of data.resolved || []) lines.push("  " + row.key + " · " + row.note);
+            for (const row of data.pending || []) lines.push("  " + row.key + " · " + t("heldWhy"));
             if (data.wrote.length > 0) lines.push(t("restart"));
             setNote({ tone: data.failed && data.failed.length ? "error" : "ok", text: lines.join("\n") });
             await refresh();
@@ -764,13 +772,21 @@ window.__ModuleLoader__.load({
                   meter("conflict", "actConflict", counts.conflict || 0)
                 )
               : null,
+            remote && remote.outOfScope > 0
+              ? h("div", { className: "qtr-panel-note" }, fill(t("outOfScope"), { n: remote.outOfScope }))
+              : null,
             hasDiff && rows.length === 0 ? h("div", { className: "qtr-panel-note" }, t("noDiff")) : null,
             hasDiff && rows.length > 0
               ? h(
                   "ul",
                   { className: "qtr-list" },
                   rows.slice(0, 10).map((row) =>
-                    h("li", { key: row.key }, h("code", null, t(label[row.action] || row.action)), h("span", { title: row.key }, row.key))
+                    h(
+                      "li",
+                      { key: row.key },
+                      h("div", { className: "qtr-row-main" }, h("code", null, t(label[row.action] || row.action)), h("span", { title: row.key }, row.key)),
+                      row.note ? h("div", { className: "qtr-row-note" }, row.note) : null
+                    )
                   )
                 )
               : null
@@ -831,7 +847,6 @@ window.__ModuleLoader__.load({
               toggle("config", "incConfig", "incConfigHint"),
               toggle("plugins", "incPlugins", "incPluginsHint"),
               toggle("instructions", "incInstructions", null),
-              toggle("presets", "incPresets", null),
               toggle("skills", "incSkills", null)
             ),
             h(

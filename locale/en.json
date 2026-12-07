@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Quantum Transition",
-    "description": "Moves DSH configuration as facts — config entries, plugins, instruction files, presets and skills — and lets each machine regenerate them for its own version and platform. Keys never leave a machine."
+    "description": "Moves DSH configuration as facts — config entries, plugins, AGENTS.md and skills — and lets each machine regenerate them for its own version and platform. Keys never leave a machine."
   }
 }
