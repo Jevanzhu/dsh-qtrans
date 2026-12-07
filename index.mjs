@@ -2,7 +2,6 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const homeLib = require('./lib/home.js');
-const materializeLib = require('./lib/materialize.js');
 const port = require('./lib/port.js');
 const settingsLib = require('./lib/settings.js');
 const updateLib = require('./lib/update.js');
@@ -111,7 +110,7 @@ function describePull(result) {
   if (result.safety) lines.push('恢复前的状态存成 ' + result.safety);
   for (const row of result.warnings || []) lines.push('  提示  ' + row);
   for (const row of result.skipped) {
-    lines.push('  跳过  ' + row.key + '（' + (materializeLib.REASONS[row.reason] || row.reason) + '）');
+    lines.push('  跳过  ' + row.key + '（' + (row.detail || row.reason) + '）');
   }
   for (const row of result.failed) lines.push('  失败  ' + row.key + ': ' + row.error);
   lines.push(
@@ -127,27 +126,27 @@ function describePull(result) {
   return lines.join('\n');
 }
 
-async function run(ctx, config, args) {
+async function run(ctx, config, args, signal) {
   const where = homeLib.contextOf(ctx);
   const settings = settingsLib.effective(config, where.stateDir);
   const sub = args[0] || 'status';
 
   switch (sub) {
     case 'status':
-      return describeStatus(await port.status(ctx, where, settings));
+      return describeStatus(await port.status(ctx, where, settings, { signal }));
     case 'push':
-      return describePush(await port.push(ctx, where, settings, { force: args.includes('--force') }));
+      return describePush(await port.push(ctx, where, settings, { force: args.includes('--force'), signal }));
     case 'pull':
-      return describePull(await port.pull(ctx, where, settings, { force: args.includes('--force') }));
+      return describePull(await port.pull(ctx, where, settings, { force: args.includes('--force'), signal }));
     case 'archives':
-      return describeArchives(await port.archives(settings));
+      return describeArchives(await port.archives(settings, { signal }));
     case 'restore': {
       const name = args[1];
       if (!name) throw new Error('要恢复哪一个？先跑 /qtrans archives 看名字');
-      return describePull(await port.pull(ctx, where, settings, { archive: name }));
+      return describePull(await port.pull(ctx, where, settings, { archive: name, signal }));
     }
     case 'ping': {
-      const result = await port.ping(settings);
+      const result = await port.ping(settings, { signal });
       return '连接正常 ' + result.ms + 'ms，' + result.bytes + 'B@' + result.prefix;
     }
     case 'update':
@@ -170,7 +169,7 @@ export function apply(ctx, config) {
         const raw = String(invocation.rawInput || '').trim();
         const args = raw.split(/\s+/).filter(Boolean);
         try {
-          return { kind: 'success', text: await run(ctx, settings, args) };
+          return { kind: 'success', text: await run(ctx, settings, args, invocation.signal) };
         } catch (error) {
           return { kind: 'error', text: error && error.message ? error.message : String(error) };
         }

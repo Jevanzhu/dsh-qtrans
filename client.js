@@ -315,6 +315,16 @@ window.__ModuleLoader__.load({
       return String(template).replace(/\{(\w+)\}/g, (match, key) => (values[key] === undefined ? match : String(values[key])));
     }
 
+    // Module scope on purpose: the first render's effect asks for the update hint,
+    // and a helper captured from the component body would depend on declaration
+    // order inside it — the kind of coupling that only breaks after a reorder.
+    function behindOf(data) {
+      return (data.rows || [])
+        .filter((row) => row.status === "behind")
+        .map((row) => row.name + " " + row.from + " → " + row.version)
+        .join("、");
+    }
+
     // Two arrows trading places: the glyph for "move this machine's facts to
     // another one". The sidebar owns the row, its label and its selected state;
     // this only draws at the size it asks for, as a direct icon child.
@@ -513,7 +523,9 @@ window.__ModuleLoader__.load({
               "no-service": "reasonService",
               same: "reasonSame",
             };
-            for (const row of data.skipped || []) lines.push("  " + row.key + "（" + t(reasonOf[row.reason] || row.reason) + "）");
+            // The dictionary wins where it has a wording; a reason the page has not
+            // been taught yet shows the fact layer's own line instead of a raw key.
+            for (const row of data.skipped || []) lines.push("  " + row.key + "（" + (reasonOf[row.reason] ? t(reasonOf[row.reason]) : row.detail || row.reason) + "）");
             for (const row of data.failed || []) lines.push("  " + row.key + ": " + row.error);
             if (data.kept && data.kept.length > 0) lines.push(fill(t("keptLeft"), { n: data.kept.length }));
             if (data.safety) lines.push(fill(t("safetySaved"), { name: data.safety }));
@@ -528,12 +540,6 @@ window.__ModuleLoader__.load({
             setBusy("");
           }
         };
-
-        const behindOf = (data) =>
-          (data.rows || [])
-            .filter((row) => row.status === "behind")
-            .map((row) => row.name + " " + row.from + " → " + row.version)
-            .join("、");
 
         const describeUpdates = (data) => {
           const rows = data.rows || [];

@@ -9,23 +9,17 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const credentials = require('../lib/credentials.js');
 const files = require('../lib/files.js');
 const homeLib = require('../lib/home.js');
 const materialize = require('../lib/materialize.js');
 const planLib = require('../lib/plan.js');
+const settingsLib = require('../lib/settings.js');
 const state = require('../lib/state.js');
+const webdav = require('../lib/webdav.js');
+const { clone, run, write } = require('./support.js');
 
 const ALL = { config: true, plugins: true, instructions: true, presets: true, skills: true };
-
-function clone(value) {
-  return value === undefined ? undefined : structuredClone(value);
-}
-
-function write(home, rel, text) {
-  const abs = path.join(home, rel);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, text);
-}
 
 function machine(options) {
   const settings = options || {};
@@ -182,7 +176,12 @@ async function testCaptureThroughCordisContext() {
   assert.equal(doc.skipped.length, 1, '只有真缺的那个服务报跳过');
 
   const result = await materialize.materialize(ctx, box.where, { 'plugin:gone': { spec: 'gone@1.0.0', enabled: true } });
-  assert.deepEqual(result.skipped, [{ key: 'plugin:gone', reason: 'no-service' }], '缺服务是跳过，不是抛出去');
+  assert.deepEqual(
+    result.skipped.map((row) => ({ key: row.key, reason: row.reason })),
+    [{ key: 'plugin:gone', reason: 'no-service' }],
+    '缺服务是跳过，不是抛出去'
+  );
+  assert.ok(result.skipped[0].detail, '跳过时连同理由的说法一起给出来');
 }
 
 function testStateDirLivesInHome() {
@@ -192,25 +191,31 @@ function testStateDirLivesInHome() {
   const ctx = { profileContext: { name: 'web', home, dir: path.join(home, 'profiles', 'web') } };
 
   assert.equal(homeLib.stateDirOf(home), path.join(home, 'qtrans'), '插件目录在 DSH home 里面');
-  assert.equal(homeLib.contextOf(ctx).stateDir, path.join(home, 'qtrans'));
 
-  // 老版本把目录放在 home 旁边：第一次建上下文就搬进来，已存的设置不至于消失。
+  // 老版本把目录放在 home 旁边：进程第一次建上下文就搬进来，已存的设置不至于消失。
   const legacy = homeLib.legacyStateDirOf(home);
   fs.mkdirSync(legacy, { recursive: true });
-  fs.writeFileSync(path.join(legacy, 'settings.json'), '{"webdav":{"url":"https://dav.example"}}\n');
+  write(legacy, 'settings.json', '{"webdav":{"url":"https://dav.example"}}\n');
   const adopted = homeLib.contextOf(ctx);
+  assert.equal(adopted.stateDir, path.join(home, 'qtrans'));
   assert.equal(fs.existsSync(legacy), false, '搬完老目录不再挡路');
   assert.match(fs.readFileSync(path.join(adopted.stateDir, 'settings.json'), 'utf8'), /dav\.example/, '搬的是内容');
 
-  // 已经有东西就不动：降级再升级不该拿旧文件盖掉新的。
-  fs.mkdirSync(legacy, { recursive: true });
-  fs.writeFileSync(path.join(legacy, 'settings.json'), '{"webdav":{"url":"https://old.example"}}\n');
-  homeLib.contextOf(ctx);
-  assert.match(fs.readFileSync(path.join(adopted.stateDir, 'settings.json'), 'utf8'), /dav\.example/, '新的那份留在原地');
-  assert.equal(fs.existsSync(legacy), true, '有冲突时老目录原样留着');
+  // 新目录已经有东西就不动：降级再升级不该拿旧文件盖掉新的。
+  const twinRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-statedir-twin-'));
+  const twinHome = path.join(twinRoot, '.dsh');
+  fs.mkdirSync(twinHome, { recursive: true });
+  const twinCtx = { profileContext: { name: 'web', home: twinHome, dir: path.join(twinHome, 'profiles', 'web') } };
+  const twinLegacy = homeLib.legacyStateDirOf(twinHome);
+  fs.mkdirSync(twinLegacy, { recursive: true });
+  write(twinLegacy, 'settings.json', '{"webdav":{"url":"https://old.example"}}\n');
+  write(twinHome, 'qtrans/settings.json', '{"webdav":{"url":"https://dav.example"}}\n');
+  const kept = homeLib.contextOf(twinCtx);
+  assert.match(fs.readFileSync(path.join(kept.stateDir, 'settings.json'), 'utf8'), /dav\.example/, '新的那份留在原地');
+  assert.equal(fs.existsSync(twinLegacy), true, '有冲突时老目录原样留着');
 
   // 插件自己的目录不出去：文件组只按名字读 skills/ 与 .agent-presets/。
-  return state.capture({}, adopted, ALL).then((doc) => {
+  return state.capture({}, kept, ALL).then((doc) => {
     assert.equal(
       Object.keys(doc.facts).some((key) => key.indexOf('settings.json') !== -1),
       false,
@@ -257,7 +262,10 @@ async function testMaterializeConfig() {
     'config:not-here': { name: 'x', config: { a: 1 } },
   });
   assert.deepEqual(result.applied, [{ key: 'config:agent-default-model' }]);
-  assert.deepEqual(result.skipped, [{ key: 'config:not-here', reason: 'entry-missing' }]);
+  assert.deepEqual(
+    result.skipped.map((row) => ({ key: row.key, reason: row.reason })),
+    [{ key: 'config:not-here', reason: 'entry-missing' }]
+  );
   assert.deepEqual(box.rows[0].config, { model: 'new' }, '写回去的是值，由 configEditor 落盘');
 }
 
@@ -303,6 +311,98 @@ function testParse() {
   assert.equal(doc.facts['skill:a'], 'b');
 }
 
+async function testFileGroupBudget() {
+  const box = machine({});
+  const chunk = 'x'.repeat(files.MAX_BYTES - 1024);
+  for (let index = 0; index < 9; index += 1) write(box.home, 'skills/bulk-' + index + '/SKILL.md', chunk);
+  const doc = await state.capture(box.ctx, box.where, { ...ALL, instructions: false });
+  const captured = Object.keys(doc.facts).filter((key) => key.indexOf('skill:skills/bulk-') === 0).length;
+  assert.equal(captured, 8, '八份装满总量上限，第九份不再读');
+  assert.ok(doc.skipped.some((row) => row.indexOf('总量上限') !== -1), '被挡住的原因要说出来');
+}
+
+async function testHugeFileIsSkipped() {
+  const box = machine({});
+  write(box.home, 'skills/big/SKILL.md', 'x'.repeat(files.MAX_BYTES + 1));
+  const doc = await state.capture(box.ctx, box.where, ALL);
+  assert.equal(Object.hasOwn(doc.facts, 'skill:skills/big/SKILL.md'), false);
+  assert.ok(doc.skipped.some((row) => row.indexOf('超过 1 MiB') !== -1));
+}
+
+function testParseMultistatus() {
+  const name = '20261207T121503123Z__DEVICE__web__push.json';
+  const prefixed =
+    '<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:">' +
+    '<d:response><d:href>/dav/qtrans/archive/' + name + '</d:href>' +
+    '<d:propstat><d:prop><d:getcontentlength>2048</d:getcontentlength></d:prop></d:propstat></d:response>' +
+    '</d:multistatus>';
+  const plain =
+    '<multistatus xmlns="DAV:"><response><href>/dav/qtrans/archive/' + name + '</href>' +
+    '<propstat><prop><getcontentlength>2048</getcontentlength></prop></propstat></response></multistatus>';
+  const expected = [{ name, bytes: 2048 }];
+  assert.deepEqual(webdav.parseMultistatus(prefixed), expected);
+  assert.deepEqual(webdav.parseMultistatus(plain), expected, '默认命名空间的 multistatus 一样要认');
+}
+
+function testSettingsGuards() {
+  const merged = settingsLib.merge(
+    { webdav: { url: 'https://dav' } },
+    JSON.parse('{"__proto__":{"polluted":true},"webdav":{"username":"me"}}')
+  );
+  assert.equal(Object.getPrototypeOf(merged), Object.prototype);
+  assert.equal({}.polluted, undefined, '原型没有被改写');
+  assert.equal(Object.hasOwn(merged, '__proto__'), false, '危险键不落进合并结果');
+  assert.equal(merged.webdav.username, 'me');
+  assert.equal(merged.webdav.url, 'https://dav', '没提到的键保留');
+}
+
+function testSettingsPasswordSources() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-secret-'));
+  const config = { webdav: { passwordEnv: 'QTRANS_TEST_PASSWORD' } };
+  process.env.QTRANS_TEST_PASSWORD = 'from-env';
+  try {
+    assert.equal(settingsLib.effective(config, root).webdav.password, 'from-env', '没有页面时用环境变量');
+    credentials.write(root, 'stored');
+    assert.equal(settingsLib.effective(config, root).webdav.password, 'stored', '本机凭据优先于环境变量');
+    const redacted = settingsLib.redact(settingsLib.effective(config, root));
+    assert.equal(redacted.webdav.password, '');
+    assert.equal(redacted.webdav.hasPassword, true);
+  } finally {
+    delete process.env.QTRANS_TEST_PASSWORD;
+  }
+}
+
+function testLegacyAdoptionRunsOnce() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-adopt-'));
+  const home = path.join(root, '.dsh');
+  fs.mkdirSync(home, { recursive: true });
+  const ctx = { profileContext: { name: 'web', home, dir: path.join(home, 'profiles', 'web') } };
+  const first = homeLib.contextOf(ctx);
+  const legacy = homeLib.legacyStateDirOf(home);
+  fs.mkdirSync(legacy, { recursive: true });
+  write(legacy, 'settings.json', '{}\n');
+  assert.equal(homeLib.contextOf(ctx).stateDir, first.stateDir);
+  assert.equal(fs.existsSync(legacy), true, '进程内只探测一次，不再反复动老目录');
+}
+
+async function testPluginToggleFailureSurfaces() {
+  const box = machine({
+    bundles: [{ name: 'same-one', installed: true, enabled: false, source: 'same-one@1.0.0' }],
+  });
+  // A refused toggle must become a reported failure, not a silent "applied".
+  box.ctx.pluginManager.setPluginEnabled = async () => ({
+    changed: true,
+    application: 'failed',
+    error: { code: 'nope', diagnostic: '被更高优先级的补丁压住了' },
+  });
+  const result = await materialize.materialize(box.ctx, box.where, {
+    'plugin:same-one': { spec: 'same-one@1.0.0', enabled: true },
+  });
+  assert.deepEqual(result.applied, []);
+  assert.equal(result.failed.length, 1);
+  assert.match(result.failed[0].error, /更高优先级/);
+}
+
 const tests = [
   testCaptureConfig,
   testCaptureMarketIndexes,
@@ -319,20 +419,13 @@ const tests = [
   testMaterializeFiles,
   testPathEscape,
   testParse,
+  testFileGroupBudget,
+  testHugeFileIsSkipped,
+  testParseMultistatus,
+  testSettingsGuards,
+  testSettingsPasswordSources,
+  testLegacyAdoptionRunsOnce,
+  testPluginToggleFailureSurfaces,
 ];
 
-(async () => {
-  let failed = 0;
-  for (const test of tests) {
-    try {
-      await test();
-      console.log('ok   ' + test.name);
-    } catch (error) {
-      failed += 1;
-      console.error('FAIL ' + test.name);
-      console.error(error && error.stack ? error.stack : error);
-    }
-  }
-  console.log(failed === 0 ? tests.length + ' 项通过' : failed + ' 项失败');
-  if (failed > 0) process.exitCode = 1;
-})();
+run(tests);

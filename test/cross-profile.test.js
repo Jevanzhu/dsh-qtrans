@@ -9,29 +9,19 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
 const homeLib = require('../lib/home.js');
 const port = require('../lib/port.js');
 const state = require('../lib/state.js');
+const { clone, run, startDav, write } = require('./support.js');
 
 const ALL = { config: true, plugins: true, instructions: true, presets: true, skills: true };
 const SHA = 'a4e6c518c85876791612ec31b4816d25c0ccd6ae';
 const PURGE = 'github:kingcharleslzy-ai/dsh-purge#' + SHA;
 const INDEX_A = 'https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json';
 const INDEX_B = 'https://kingcharleslzy-ai.github.io/dsh-purge/index.json';
-
-function clone(value) {
-  return value === undefined ? undefined : structuredClone(value);
-}
-
-function write(home, rel, text) {
-  const abs = path.join(home, rel);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, text);
-}
 
 function machine(name, profile, options) {
   const settings = options || {};
@@ -113,53 +103,6 @@ function settingsOf(davUrl) {
   };
 }
 
-function startDav() {
-  const store = new Map();
-  const server = http.createServer((req, res) => {
-    const key = decodeURIComponent(new URL(req.url, 'http://host').pathname);
-    if (req.method === 'MKCOL') {
-      const created = !store.has(key);
-      store.set(key, store.get(key) || null);
-      res.writeHead(created ? 201 : 405).end();
-      return;
-    }
-    if (req.method === 'PUT') {
-      const chunks = [];
-      req.on('data', (chunk) => chunks.push(chunk));
-      req.on('end', () => {
-        store.set(key, Buffer.concat(chunks).toString('utf8'));
-        res.writeHead(201).end();
-      });
-      return;
-    }
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      if (!store.has(key)) {
-        res.writeHead(404).end();
-        return;
-      }
-      const body = store.get(key) || '';
-      res.writeHead(200, { 'content-length': Buffer.byteLength(body) });
-      res.end(req.method === 'HEAD' ? undefined : body);
-      return;
-    }
-    if (req.method === 'DELETE') {
-      store.delete(key);
-      res.writeHead(204).end();
-      return;
-    }
-    res.writeHead(405).end();
-  });
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      resolve({
-        url: 'http://127.0.0.1:' + server.address().port + '/dav',
-        store,
-        close: () => new Promise((done) => server.close(done)),
-      });
-    });
-  });
-}
-
 function desktopMachine() {
   const box = machine('desktop', 'desktop', {
     rows: [
@@ -230,7 +173,11 @@ async function testDesktopToWeb() {
       'plugin:dsh-purge-community',
       'skill:skills/demo/SKILL.md',
     ]);
-    assert.deepEqual(pulled.skipped, [{ key: 'config:llm-pi-ai', reason: 'entry-missing' }], '本机没有这个条目就报出来');
+    assert.deepEqual(
+      pulled.skipped.map((row) => ({ key: row.key, reason: row.reason })),
+      [{ key: 'config:llm-pi-ai', reason: 'entry-missing' }],
+      '本机没有这个条目就报出来'
+    );
 
     assert.deepEqual(rowOf(web, 'plugin-market').config.indexes, [INDEX_A, INDEX_B], '索引源落进本机自己的条目');
     assert.deepEqual(rowOf(web, 'permission').config, { defaultPreset: 'danger-full-access', approval: 'never' }, '权限配置同样搬运，由人审核');
@@ -281,18 +228,4 @@ async function testSecondPullIsNoOp() {
 
 const tests = [testDesktopToWeb, testSecondPullIsNoOp];
 
-(async () => {
-  let failed = 0;
-  for (const test of tests) {
-    try {
-      await test();
-      console.log('ok   ' + test.name);
-    } catch (error) {
-      failed += 1;
-      console.error('FAIL ' + test.name);
-      console.error(error && error.stack ? error.stack : error);
-    }
-  }
-  console.log(failed === 0 ? tests.length + ' 项通过' : failed + ' 项失败');
-  if (failed > 0) process.exitCode = 1;
-})();
+run(tests);

@@ -11,6 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const update = require('../lib/update.js');
+const { run } = require('./support.js');
 
 const SHA_OLD = 'a1'.repeat(20);
 const SHA_NEW = 'b2'.repeat(20);
@@ -301,18 +302,4 @@ const tests = [
   testCommandWiring,
 ];
 
-(async () => {
-  let failed = 0;
-  for (const test of tests) {
-    try {
-      await test();
-      console.log('ok   ' + test.name);
-    } catch (error) {
-      failed += 1;
-      console.error('FAIL ' + test.name);
-      console.error(error && error.stack ? error.stack : error);
-    }
-  }
-  console.log(failed === 0 ? tests.length + ' 项通过' : failed + ' 项失败');
-  if (failed > 0) process.exitCode = 1;
-})();
+run(tests);

@@ -7,24 +7,14 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
 const homeLib = require('../lib/home.js');
 const port = require('../lib/port.js');
+const { clone, run, startDav, write } = require('./support.js');
 
 const ALL = { config: true, plugins: true, instructions: true, presets: true, skills: true };
-
-function clone(value) {
-  return value === undefined ? undefined : structuredClone(value);
-}
-
-function write(home, rel, text) {
-  const abs = path.join(home, rel);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, text);
-}
 
 function machine(prefix, options) {
   const settings = options || {};
@@ -99,76 +89,6 @@ function settingsOf(davUrl) {
     webdav: { url: davUrl, username: 'tester', passwordEnv: '', prefix: 'qtrans' },
     include: ALL,
   };
-}
-
-/** In-memory WebDAV: MKCOL, PUT, GET, HEAD, DELETE. */
-function startDav() {
-  const store = new Map();
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://host');
-    const key = decodeURIComponent(url.pathname);
-    if (req.method === 'MKCOL') {
-      const created = !store.has(key);
-      store.set(key, store.get(key) || null);
-      res.writeHead(created ? 201 : 405).end();
-      return;
-    }
-    if (req.method === 'PUT') {
-      const chunks = [];
-      req.on('data', (chunk) => chunks.push(chunk));
-      req.on('end', () => {
-        store.set(key, Buffer.concat(chunks).toString('utf8'));
-        res.writeHead(201).end();
-      });
-      return;
-    }
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      if (!store.has(key)) {
-        res.writeHead(404).end();
-        return;
-      }
-      const body = store.get(key) || '';
-      res.writeHead(200, { 'content-length': Buffer.byteLength(body) });
-      res.end(req.method === 'HEAD' ? undefined : body);
-      return;
-    }
-    if (req.method === 'DELETE') {
-      store.delete(key);
-      res.writeHead(204).end();
-      return;
-    }
-    // A multistatus listing of one collection's direct members: all the archive
-    // picker ever asks a relay for.
-    if (req.method === 'PROPFIND') {
-      const base = key.replace(/\/+$/, '');
-      const member = (name) =>
-        '<d:response><d:href>' + name + '</d:href><d:propstat><d:prop><d:resourcetype/>' +
-        '<d:getcontentlength>' + Buffer.byteLength(store.get(name) || '') + '</d:getcontentlength>' +
-        '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
-      const self =
-        '<d:response><d:href>' + base + '/</d:href><d:propstat><d:prop>' +
-        '<d:resourcetype><d:collection/></d:resourcetype></d:prop>' +
-        '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
-      const members = [...store.keys()]
-        .filter((name) => name.startsWith(base + '/') && name.slice(base.length + 1).indexOf('/') === -1)
-        .map(member)
-        .join('');
-      res.writeHead(207, { 'content-type': 'application/xml; charset=utf-8' });
-      res.end('<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:">' + self + members + '</d:multistatus>');
-      return;
-    }
-    res.writeHead(405).end();
-  });
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      resolve({
-        url: 'http://127.0.0.1:' + address.port + '/dav',
-        store,
-        close: () => new Promise((done) => server.close(done)),
-      });
-    });
-  });
 }
 
 const ENTRY = { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model' };
@@ -251,7 +171,10 @@ async function testDeclinedFactStaysOut() {
 
     const b = machine('b', { rows: [] });
     const pulled = await port.pull(b.ctx, b.where, settings, {});
-    assert.deepEqual(pulled.skipped, [{ key: 'config:agent-default-model', reason: 'entry-missing' }]);
+    assert.deepEqual(
+      pulled.skipped.map((row) => ({ key: row.key, reason: row.reason })),
+      [{ key: 'config:agent-default-model', reason: 'entry-missing' }]
+    );
     assert.equal(pulled.declined['config:agent-default-model'], 'entry-missing');
 
     const status = await port.status(b.ctx, b.where, settings);
@@ -432,6 +355,141 @@ async function testRestoreArchive() {
   }
 }
 
+
+/**
+ * A fact this machine cannot write is not a fact both sides agreed on. Recording it
+ * as synced would read as a local deletion and let one plain push erase the relay's
+ * copy — the failure mode this whole suite exists to keep out.
+ */
+async function testFailedFactNeverReachesTheBaseline() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    dav.store.set('/dav/qtrans/state.json', JSON.stringify({
+      format: 'dsh-qtrans/state@1',
+      createdAt: new Date().toISOString(),
+      machine: 'OTHER',
+      platform: 'linux',
+      dsh: '1.0.0',
+      originProfile: 'desktop',
+      skipped: [],
+      facts: {
+        'instruction:AGENTS.md': '# relay\n',
+        'preset:.agent-presets/x/preset.yml': 'id: x\n',
+        'skill:../escape.md': 'precious',
+      },
+    }));
+
+    const b = machine('b', {});
+    const pulled = await port.pull(b.ctx, b.where, settings, {});
+    assert.deepEqual(pulled.failed.map((row) => row.key), ['skill:../escape.md'], '写不下去的事实报出来');
+    assert.deepEqual(pulled.wrote, ['instruction:AGENTS.md'], '能写的照样写成');
+    assert.equal(fs.existsSync(path.join(b.root, 'escape.md')), false, '越界路径没有被写到 home 外面');
+
+    const base = JSON.parse(fs.readFileSync(path.join(b.where.stateDir, 'base.json'), 'utf8'));
+    assert.equal(Object.hasOwn(base.facts, 'skill:../escape.md'), false, '没写成的事实不算同步过');
+
+    // 未加 --force 的上传不能把它从中转站删掉。
+    await assert.rejects(() => port.push(b.ctx, b.where, settings, {}), /中转站有本机没见过的改动/);
+    assert.equal(JSON.parse(dav.store.get('/dav/qtrans/state.json')).facts['skill:../escape.md'], 'precious');
+
+    // 再拉一次仍然重试同一条，而不是悄悄当成已处理。
+    const again = await port.pull(b.ctx, b.where, settings, {});
+    assert.deepEqual(again.failed.map((row) => row.key), ['skill:../escape.md']);
+  } finally {
+    await dav.close();
+  }
+}
+
+/** A declined fact the relay has dropped must not stay declined on this machine. */
+async function testPushClearsDeclinedFactsTheRelayDropped() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', { rows: [{ ...ENTRY, config: { model: 'v1' } }] });
+    await port.push(a.ctx, a.where, settings, {});
+
+    const b = machine('b', { rows: [] });
+    const pulled = await port.pull(b.ctx, b.where, settings, {});
+    assert.equal(pulled.declined['config:agent-default-model'], 'entry-missing');
+
+    // A 把这套配置撤掉：中转站上已经没有这条事实。
+    a.rows[0].config = {};
+    await port.push(a.ctx, a.where, settings, {});
+    assert.equal(Object.hasOwn(JSON.parse(dav.store.get('/dav/qtrans/state.json')).facts, 'config:agent-default-model'), false);
+
+    await port.push(b.ctx, b.where, settings, {});
+    const base = JSON.parse(fs.readFileSync(path.join(b.where.stateDir, 'base.json'), 'utf8'));
+    assert.equal(Object.hasOwn(base.declined, 'config:agent-default-model'), false, '中转站不再持有的事实不该永远挂在 declined 上');
+  } finally {
+    await dav.close();
+  }
+}
+
+/** Keep at 0 means no archive at all, including the copy a restore would keep. */
+async function testRestoreWithArchivingOff() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', {});
+    write(a.home, 'AGENTS.md', '# one\n');
+    const first = await port.push(a.ctx, a.where, settings, {});
+
+    settings.keep = { perSlot: 0, total: 0 };
+    const back = await port.pull(a.ctx, a.where, settings, { archive: first.archive });
+    assert.equal(back.restored, true);
+    assert.equal(back.safety, '', '存档关掉就不写恢复前那份');
+    assert.ok(back.warnings.some((row) => row.indexOf('存档已关闭') !== -1), '关掉存档要说明没有退路');
+  } finally {
+    await dav.close();
+  }
+}
+
+/** The safety copy answers to the same quota as every other archive. */
+async function testRestorePrunesToTheQuota() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    settings.keep = { perSlot: 5, total: 2 };
+    const a = machine('a', {});
+    write(a.home, 'AGENTS.md', '# one\n');
+    const first = await port.push(a.ctx, a.where, settings, {});
+    await tick(5);
+    write(a.home, 'AGENTS.md', '# two\n');
+    await port.push(a.ctx, a.where, settings, {});
+
+    const back = await port.pull(a.ctx, a.where, settings, { archive: first.archive });
+    assert.match(back.safety, /__pre-restore\.json$/, '留了恢复前的档');
+    const listed = await port.archives(settings);
+    assert.equal(listed.rows.length, 2, '恢复之后按配额剪到两份');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + back.safety), true, '恢复前的档是最新的那份');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + first.archive), false, '最老的档被剪掉');
+  } finally {
+    await dav.close();
+  }
+}
+
+/** A cancelled command must stop waiting on the relay, not finish in the background. */
+async function testAbortSignalReachesTheRelay() {
+  const http = await import('node:http');
+  const server = http.createServer(() => {});
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const settings = {
+      webdav: { url: 'http://127.0.0.1:' + server.address().port + '/dav', username: '', passwordEnv: '', prefix: 'qtrans' },
+      include: ALL,
+    };
+    const b = machine('b', {});
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 20);
+    await assert.rejects(() => port.pull(b.ctx, b.where, settings, { signal: controller.signal }));
+    assert.equal(controller.signal.aborted, true);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  }
+}
+
 const tests = [
   testPushThenPull,
   testConflictStopsPull,
@@ -444,20 +502,11 @@ const tests = [
   testArchivePruneKeepsTheQuota,
   testArchiveOffWritesNothing,
   testRestoreArchive,
+  testFailedFactNeverReachesTheBaseline,
+  testPushClearsDeclinedFactsTheRelayDropped,
+  testRestoreWithArchivingOff,
+  testRestorePrunesToTheQuota,
+  testAbortSignalReachesTheRelay,
 ];
 
-(async () => {
-  let failed = 0;
-  for (const test of tests) {
-    try {
-      await test();
-      console.log('ok   ' + test.name);
-    } catch (error) {
-      failed += 1;
-      console.error('FAIL ' + test.name);
-      console.error(error && error.stack ? error.stack : error);
-    }
-  }
-  console.log(failed === 0 ? tests.length + ' 项通过' : failed + ' 项失败');
-  if (failed > 0) process.exitCode = 1;
-})();
+run(tests);
