@@ -1,0 +1,36 @@
+{
+  "name": "dsh-qtrans",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "description": "把 DSH 配置当作事实搬到另一台机器：目标机按自己的客户端与平台重新生成，不复制粘贴文件",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "client.js",
+    "lib/*.js",
+    "cordis.patch.yml",
+    "locale/*.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "scripts": {
+    "test": "node test/core.test.js && node test/sync.test.js && node test/routes.test.js && node test/update.test.js && node test/cross-profile.test.js",
+    "check": "node scripts/harness/run-gates.ts text",
+    "check:docs": "node scripts/harness/run-gates.ts doc-quick",
+    "check:all": "node scripts/harness/run-gates.ts check-all"
+  }
+}

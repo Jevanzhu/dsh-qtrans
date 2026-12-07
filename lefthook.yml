@@ -1,0 +1,34 @@
+# 提交钩子：刻意保持薄。
+#
+# 只放「立刻能修的小事」。测试、快照、文档检查、构建一律不放这里——
+# 变慢的钩子会让人学会用 --no-verify，而被绕过的钩子比没有钩子更糟，
+# 因为它制造了「有检查」的错觉。完整矩阵属于 CI。
+#
+# 尚未安装：本仓没有 lefthook 依赖，装上之前下面的钩子都不存在。
+# 安装：pnpm dlx lefthook install
+
+pre-commit:
+  parallel: false
+  jobs:
+    - name: whitespace (staged)
+      run: git diff --cached --check
+
+    - name: agent note format (staged)
+      glob: '.agents/notes/**/*.md'
+      run: node scripts/harness/verify-agent-note-format.ts
+
+    - name: archived agent notes (staged)
+      glob: '.agents/notes/归档/**'
+      run: node scripts/harness/verify-archived-agent-notes.ts
+
+pre-merge-commit:
+  jobs:
+    - name: agent note format (staged)
+      glob: '.agents/notes/**/*.md'
+      run: node scripts/harness/verify-agent-note-format.ts
+
+# 推送钩子可以比提交钩子稍重一点，但同样到此为止。
+pre-push:
+  jobs:
+    - name: text gates
+      run: node scripts/harness/run-gates.ts text

@@ -1,0 +1,159 @@
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const homeLib = require('./lib/home.js');
+const materializeLib = require('./lib/materialize.js');
+const port = require('./lib/port.js');
+const settingsLib = require('./lib/settings.js');
+const updateLib = require('./lib/update.js');
+const { registerRoutes } = require('./lib/routes.js');
+
+export const name = 'dsh-qtrans';
+
+export const inject = ['commands', 'connection'];
+
+const USAGE = [
+  '/qtrans status — 本机、中转站与上次同步的差异',
+  '/qtrans push [--force] — 把本机的事实上传',
+  '/qtrans pull [--force] — 拉取，并按本机版本与平台填进来',
+  '/qtrans ping — 测试 WebDAV 可达性',
+  '/qtrans update [--check] — 从 Git 仓库安装时更新本插件',
+].join('\n');
+
+function formatTime(value) {
+  if (!value) return '(无)';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('zh-CN', { hour12: false });
+}
+
+function describeStatus(result) {
+  const lines = [];
+  const skipped = result.local.skipped.length > 0 ? '（跳过 ' + result.local.skipped.length + ' 项）' : '';
+  lines.push('本机 ' + result.local.facts + ' 条事实' + skipped);
+  if (result.remoteError) lines.push('中转站不可达: ' + result.remoteError);
+  else if (!result.remote) lines.push('中转站还没有快照');
+  else {
+    lines.push(
+      '中转站 ' +
+        result.remote.facts +
+        ' 条（' +
+        formatTime(result.remote.createdAt) +
+        ' · ' +
+        (result.remote.originProfile || '?') +
+        ' · ' +
+        (result.remote.platform || '?') +
+        ' · dsh ' +
+        (result.remote.dsh || '?') +
+        '）'
+    );
+  }
+  lines.push('上次同步: ' + formatTime(result.baseAt));
+
+  if (!result.diff) {
+    lines.push('差异未知：中转站不可达');
+    return lines.join('\n');
+  }
+  const counts = result.diff.counts;
+  lines.push('待上传 ' + counts.push + '，待拉取 ' + counts.pull + '，冲突 ' + counts.conflict);
+  for (const row of result.diff.rows.slice(0, 12)) lines.push('  ' + row.action + '  ' + row.key);
+  return lines.join('\n');
+}
+
+function describePush(result) {
+  const lines = ['已上传 ' + result.facts + ' 条事实 → ' + result.key];
+  if (result.forced) lines.push('（强制覆盖，中转站原有 ' + (result.diff.counts.pull + result.diff.counts.conflict) + ' 项改动被盖掉）');
+  if (result.skipped.length > 0) lines.push('跳过: ' + result.skipped.join('；'));
+  return lines.join('\n');
+}
+
+function describeUpdate(result) {
+  const rows = result.rows || [];
+  const lines = [];
+  for (const row of rows) {
+    const how = row.pinned ? '' : '（未钉提交，将按新提交重装）';
+    if (row.status === 'current') lines.push('最新     ' + row.name + ' ' + row.from);
+    else if (row.status === 'behind') lines.push('可更新   ' + row.name + ' ' + row.from + ' → ' + row.version + how);
+    else if (row.status === 'same-version') lines.push('版本未提高 ' + row.name + '：' + row.error);
+    else if (row.status === 'older') lines.push('版本更低 ' + row.name + '：' + row.error);
+    else lines.push('检查失败 ' + row.name + '：' + row.error);
+  }
+  if (rows.length === 0) lines.push('本插件不是从 Git 仓库安装的，更新交给插件页');
+  for (const row of result.applied || []) {
+    if (row.ok) lines.push((row.reinstalled ? '已重装   ' : '已更新   ') + row.name + ' ' + row.from + ' → ' + row.to);
+    else lines.push('更新失败 ' + row.name + '：' + row.error);
+  }
+  if ((result.applied || []).some((row) => row.ok)) lines.push('重启 DSH 后生效');
+  return lines.join('\n');
+}
+
+function describePull(result) {
+  const lines = ['写入 ' + result.wrote.length + ' 条，删除 ' + result.removed.length + ' 条'];
+  for (const row of result.skipped) {
+    lines.push('  跳过  ' + row.key + '（' + (materializeLib.REASONS[row.reason] || row.reason) + '）');
+  }
+  for (const row of result.failed) lines.push('  失败  ' + row.key + ': ' + row.error);
+  lines.push(
+    '来自 ' +
+      (result.source.originProfile || '?') +
+      '（' +
+      (result.source.platform || '?') +
+      ' · dsh ' +
+      (result.source.dsh || '?') +
+      '）'
+  );
+  if (result.wrote.length > 0) lines.push('重启 DSH 后配置生效');
+  return lines.join('\n');
+}
+
+async function run(ctx, config, args) {
+  const where = homeLib.contextOf(ctx);
+  const settings = settingsLib.effective(config, where.stateDir);
+  const sub = args[0] || 'status';
+
+  switch (sub) {
+    case 'status':
+      return describeStatus(await port.status(ctx, where, settings));
+    case 'push':
+      return describePush(await port.push(ctx, where, settings, { force: args.includes('--force') }));
+    case 'pull':
+      return describePull(await port.pull(ctx, where, settings, { force: args.includes('--force') }));
+    case 'ping': {
+      const result = await port.ping(settings);
+      return '连接正常 ' + result.ms + 'ms，' + result.bytes + 'B@' + result.prefix;
+    }
+    case 'update':
+      return describeUpdate(await updateLib.update(ctx, { apply: !args.includes('--check') }));
+    case 'help':
+      return USAGE;
+    default:
+      throw new Error('未知子命令 "' + sub + '"\n\n' + USAGE);
+  }
+}
+
+export function apply(ctx, config) {
+  const settings = config || {};
+  ctx.effect(() =>
+    ctx.commands.register({
+      name: 'qtrans',
+      description: '跨机器迁移 DSH 配置：搬事实，目标机按自己的版本与平台重新生成',
+      input: { hint: 'status | push | pull | ping | update' },
+      handler: async (invocation) => {
+        const raw = String(invocation.rawInput || '').trim();
+        const args = raw.split(/\s+/).filter(Boolean);
+        try {
+          return { kind: 'success', text: await run(ctx, settings, args) };
+        } catch (error) {
+          return { kind: 'error', text: error && error.message ? error.message : String(error) };
+        }
+      },
+    })
+  );
+
+  try {
+    registerRoutes(ctx, settings);
+  } catch (error) {
+    const text = error && error.stack ? error.stack : String(error);
+    console.warn('dsh-qtrans: 浏览器路由注册失败，命令仍可用 —', text);
+  }
+}
