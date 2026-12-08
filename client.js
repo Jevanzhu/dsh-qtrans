@@ -11,6 +11,20 @@ window.__ModuleLoader__.load({
     const NS = "qtrans";
     const inject = ["slots", "locale"];
 
+    // The Host sends these with every settings read. A page that reaches an older
+    // Host — the browser half is a file on disk, the Host a process that has to be
+    // restarted — still has to draw numbers instead of empty boxes, so the list is
+    // restated here and test/routes.test.js keeps it equal to lib/settings.js.
+    const AUTO_DEFAULTS = {
+      enabled: false,
+      detectSeconds: 10,
+      debounceSeconds: 30,
+      intervalMinutes: 30,
+      timeoutSeconds: 120,
+      retrySeconds: 30,
+      retryMaxSeconds: 600,
+    };
+
     const DICT = {
       zh: {
         title: "DSH 跃迁",
@@ -468,7 +482,7 @@ window.__ModuleLoader__.load({
         const webdav = (settings && settings.webdav) || {};
         const include = (settings && settings.include) || {};
         const keep = (settings && settings.keep) || {};
-        const auto = (settings && settings.auto) || {};
+        const auto = Object.assign({}, AUTO_DEFAULTS, (settings && settings.auto) || {});
 
         const patch = (next) => setSettings({ ...settings, ...next });
         const patchWebdav = (part) => patch({ webdav: { ...webdav, ...part } });

@@ -446,6 +446,23 @@ async function testClientRegistersItsSeats() {
   assert.equal(collect(blank, (node) => node.props.className === 'qtr-fold').length, 0, '没配好时不收起');
   assert.equal(collect(blank, (node) => node.props.placeholder === 'webdavUrlHint').length, 1, '没配好时直接给表单');
   assert.equal(collect(blank, (node) => node.props.className === 'qtr-btn' && node.children[0] === 'save').length, 3, '连接展开时三块各自有保存');
+
+  // A page running ahead of its Host has no auto block to read: it must still
+  // draw numbers, and the two lists must stay the same list.
+  const blankNumbers = collect(blank, (node) => node.props.type === 'number').slice(2);
+  const autoDefaults = settingsLib.DEFAULTS.auto;
+  assert.deepEqual(
+    blankNumbers.map((node) => node.props.value),
+    [
+      String(autoDefaults.detectSeconds),
+      String(autoDefaults.debounceSeconds),
+      String(autoDefaults.intervalMinutes),
+      String(autoDefaults.timeoutSeconds),
+      String(autoDefaults.retrySeconds),
+      String(autoDefaults.retryMaxSeconds),
+    ],
+    'Host 没给 auto 时页面自己填默认值'
+  );
 }
 
 async function testPluginAppliesBothHalves() {
