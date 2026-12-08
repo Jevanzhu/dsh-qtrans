@@ -355,6 +355,7 @@ async function testClientRegistersItsSeats() {
       webdav: { url: 'https://dav.example', prefix: 'qtrans', hasPassword: true },
       include: {},
       keep: { perSlot: 5, total: 30 },
+      auto: { enabled: false, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 30, timeoutSeconds: 120, retrySeconds: 30, retryMaxSeconds: 600 },
     },
     { profile: 'desktop', home: '/home/u/.dsh' },
     {
@@ -384,7 +385,24 @@ async function testClientRegistersItsSeats() {
   assert.match(labels[1].children[0], /DEVICE/, '档名带上设备与 profile');
 
   const numbers = collect(tree, (node) => node.props.type === 'number');
-  assert.deepEqual(numbers.map((node) => node.props.value), ['5', '30'], '两档配额跟着设置走');
+  assert.deepEqual(
+    numbers.map((node) => node.props.value),
+    ['5', '30', '10', '30', '30', '120', '30', '600'],
+    '两档配额与自动保存的六个窗口都跟着设置走'
+  );
+
+  // Auto-save is its own panel: one switch, and the numbers only describe when
+  // this machine speaks.
+  const autoPanel = section(tree, 'secAuto');
+  assert.ok(autoPanel, '自动保存面板画出来了');
+  const autoSwitch = collect(autoPanel, (node) => node.props.type === 'checkbox');
+  assert.equal(autoSwitch.length, 1);
+  assert.equal(autoSwitch[0].props.checked, false, '默认关闭');
+  assert.equal(
+    collect(autoPanel, (node) => node.props.className === 'qtr-btn' && node.children[0] === 'save').length,
+    1,
+    '自动保存区自带保存按钮'
+  );
 
   // Setup folds away once it is filled in: one summary line plus an Edit button.
   const folds = collect(tree, (node) => node.props.className === 'qtr-fold');
@@ -427,7 +445,7 @@ async function testClientRegistersItsSeats() {
   ]);
   assert.equal(collect(blank, (node) => node.props.className === 'qtr-fold').length, 0, '没配好时不收起');
   assert.equal(collect(blank, (node) => node.props.placeholder === 'webdavUrlHint').length, 1, '没配好时直接给表单');
-  assert.equal(collect(blank, (node) => node.props.className === 'qtr-btn' && node.children[0] === 'save').length, 2, '连接展开时两处各有一个保存');
+  assert.equal(collect(blank, (node) => node.props.className === 'qtr-btn' && node.children[0] === 'save').length, 3, '连接展开时三块各自有保存');
 }
 
 async function testPluginAppliesBothHalves() {

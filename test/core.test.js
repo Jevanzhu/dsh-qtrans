@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const autoLib = require('../lib/auto.js');
 const credentials = require('../lib/credentials.js');
 const files = require('../lib/files.js');
 const homeLib = require('../lib/home.js');
@@ -481,6 +482,122 @@ async function testPluginToggleFailureSurfaces() {
   assert.match(result.failed[0].error, /更高优先级/);
 }
 
+/** The six numbers are clamped before they drive a timer a person never sees. */
+function testAutoLimits() {
+  assert.equal(settingsLib.DEFAULTS.auto.enabled, false, '自动保存默认关闭');
+  assert.deepEqual(autoLib.limitsOf({ auto: {} }), {
+    enabled: false,
+    detectSeconds: 10,
+    debounceSeconds: 30,
+    intervalMinutes: 30,
+    retrySeconds: 30,
+    retryMaxSeconds: 600,
+    timeoutSeconds: 120,
+  }, '没填就是默认值');
+
+  const wild = autoLib.limitsOf({ auto: { enabled: 'yes', detectSeconds: 0, debounceSeconds: 99999, intervalMinutes: -5, retrySeconds: 'x' } });
+  assert.equal(wild.enabled, true);
+  assert.equal(wild.detectSeconds, 5, '下限挡住手改出来的 0，否则一秒一次请求');
+  assert.equal(wild.debounceSeconds, 600);
+  assert.equal(wild.intervalMinutes, 0, '0 是合法值：关掉定时那一档');
+  assert.equal(wild.retrySeconds, 30, '读不出数字就回到默认');
+}
+
+/** The fingerprint moves when DSH changes, and not when qtrans writes its own files. */
+async function testAutoFingerprint() {
+  const box = machine({
+    rows: [{ id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: { model: 'a' } }],
+    bundles: [{ name: 'dsh-context', installed: true, enabled: true, source: 'dsh-context@0.91.0' }],
+  });
+  const first = await autoLib.fingerprint(box.ctx, box.where);
+  assert.equal(await autoLib.fingerprint(box.ctx, box.where), first, '没动过就是同一个指纹');
+
+  box.rows[0].config = { model: 'b' };
+  const configChanged = await autoLib.fingerprint(box.ctx, box.where);
+  assert.notEqual(configChanged, first, '配置条目变了');
+
+  write(box.home, 'skills/demo/SKILL.md', '# demo again\n');
+  const fileChanged = await autoLib.fingerprint(box.ctx, box.where);
+  assert.notEqual(fileChanged, configChanged, '文件事实变了');
+
+  box.bundles[0].enabled = false;
+  const pluginChanged = await autoLib.fingerprint(box.ctx, box.where);
+  assert.notEqual(pluginChanged, fileChanged, '插件开关变了');
+
+  write(box.where.stateDir, 'base.json', '{}');
+  assert.equal(await autoLib.fingerprint(box.ctx, box.where), pluginChanged, '自己的目录不进指纹，否则自己触发自己');
+}
+
+/** The loop is a clock: baseline first, one save per quiet period, backoff after a failure. */
+async function testAutoLoop() {
+  let now = 1000;
+  let printed = 'a';
+  let failing = false;
+  const saves = [];
+  const loop = autoLib.createLoop({
+    settings: () => ({ auto: { enabled: true, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 0 } }),
+    fingerprint: async () => printed,
+    inspect: async () => ({ push: 0 }),
+    publish: async () => {
+      if (failing) throw new Error('中转站不可达');
+      saves.push(now);
+      return { facts: 3 };
+    },
+    clock: { now: () => now, setTimer: () => 1, clearTimer: () => {} },
+    log: () => {},
+  });
+
+  await loop.tick();
+  assert.deepEqual(saves, [], '开机只记基线，不写远端');
+
+  printed = 'b';
+  now = 11000;
+  await loop.tick();
+  now = 21000;
+  await loop.tick();
+  assert.deepEqual(saves, [], '改动后先等静默期');
+
+  now = 41000;
+  await loop.tick();
+  assert.deepEqual(saves, [41000], '静默期一过保存一次');
+
+  now = 51000;
+  await loop.tick();
+  assert.deepEqual(saves, [41000], '没有新改动不重复写');
+
+  printed = 'c';
+  now = 61000;
+  await loop.tick();
+  failing = true;
+  now = 91000;
+  await loop.tick();
+  assert.deepEqual(saves, [41000], '失败的那次没有算成保存');
+  assert.equal(loop.snapshot().failures, 1);
+  assert.match(loop.snapshot().note, /30 秒后重试/);
+
+  now = 92000;
+  await loop.tick();
+  assert.deepEqual(saves, [41000], '退避期内不再打中转站');
+
+  failing = false;
+  now = 121000;
+  await loop.tick();
+  assert.equal(saves.length, 2, '退避过后才重试');
+  assert.equal(loop.snapshot().failures, 0, '成功即复位');
+
+  const off = autoLib.createLoop({
+    settings: () => ({ auto: { enabled: false } }),
+    fingerprint: async () => 'x',
+    inspect: async () => ({ push: 99 }),
+    publish: async () => {
+      throw new Error('关了不该跑');
+    },
+    clock: { now: () => now, setTimer: () => 1, clearTimer: () => {} },
+  });
+  await off.tick();
+  assert.equal(off.snapshot().enabled, false, '关掉时连指纹都不读');
+}
+
 const tests = [
   testCaptureConfig,
   testCaptureMarketIndexes,
@@ -507,6 +624,9 @@ const tests = [
   testSettingsPasswordSources,
   testLegacyAdoptionRunsOnce,
   testPluginToggleFailureSurfaces,
+  testAutoLimits,
+  testAutoFingerprint,
+  testAutoLoop,
 ];
 
 run(tests);

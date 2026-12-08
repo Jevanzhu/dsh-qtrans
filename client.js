@@ -35,6 +35,16 @@ window.__ModuleLoader__.load({
         pillDown: "不可达",
         saveHint: "保存会把上面的连接、范围与存档设置写入本机",
         saveSyncHint: "和连接区的保存是同一个动作，一次写入整份设置",
+        secAuto: "自动保存",
+        autoOn: "开启自动保存",
+        autoHint: "只把本机的改动传上去；拉取永远由你手动点",
+        autoDetect: "检查改动（秒）",
+        autoDebounce: "改动后等待（秒）",
+        autoInterval: "定时比对（分钟，0 关）",
+        autoTimeout: "单次上限（秒）",
+        autoRetry: "失败重试（秒）",
+        autoRetryMax: "重试上限（秒）",
+        autoScope: "「改动」指整个 DSH：配置条目、插件、AGENTS.md 与 skills/。qtrans 自己的文件不算，否则它会自己触发自己。",
         include: "同步范围",
         incConfig: "配置",
         incConfigHint: "模型、API 提供方、插件市场索引源",
@@ -125,6 +135,16 @@ window.__ModuleLoader__.load({
         pillDown: "Unreachable",
         saveHint: "Save writes the connection, scope and archive settings above",
         saveSyncHint: "Same save as the connection panel — one write for the whole settings file",
+        secAuto: "Auto-save",
+        autoOn: "Save automatically",
+        autoHint: "Publishes what this machine changed; pulling stays something you press",
+        autoDetect: "Look for changes (s)",
+        autoDebounce: "Wait after a change (s)",
+        autoInterval: "Compare on a timer (min, 0 off)",
+        autoTimeout: "Limit per run (s)",
+        autoRetry: "Retry after a failure (s)",
+        autoRetryMax: "Retry ceiling (s)",
+        autoScope: "A change means anything in DSH: config entries, plugins, AGENTS.md and skills/. qtrans's own files are left out, or it would trigger itself.",
         include: "What travels",
         incConfig: "Configuration",
         incConfigHint: "Models, providers, plugin index sources",
@@ -448,17 +468,19 @@ window.__ModuleLoader__.load({
         const webdav = (settings && settings.webdav) || {};
         const include = (settings && settings.include) || {};
         const keep = (settings && settings.keep) || {};
+        const auto = (settings && settings.auto) || {};
 
         const patch = (next) => setSettings({ ...settings, ...next });
         const patchWebdav = (part) => patch({ webdav: { ...webdav, ...part } });
         const patchInclude = (key, value) => patch({ include: { ...include, [key]: value } });
         const patchKeep = (part) => patch({ keep: { ...keep, ...part } });
+        const patchAuto = (part) => patch({ auto: { ...auto, ...part } });
 
         const persist = async () => {
           const data = await callJson("/api/qtrans/settings", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ webdav, include, keep }),
+            body: JSON.stringify({ webdav, include, keep, auto }),
           });
           setSettings(data.settings);
           return data.settings;
@@ -933,7 +955,42 @@ window.__ModuleLoader__.load({
             )
           ),
 
-          // 4. This plugin updates itself; every other bundle stays in the plugin page.
+          // 4. One switch and six windows. Everything here describes when this
+          //    machine speaks, never when it listens.
+          panel(
+            "secAuto",
+            null,
+            h(
+              "label",
+              { className: "qtr-check" },
+              h("input", {
+                type: "checkbox",
+                checked: Boolean(auto.enabled),
+                onChange: (event) => patchAuto({ enabled: event.target.checked }),
+              }),
+              h("span", null, t("autoOn"))
+            ),
+            h("div", { className: "qtr-hint" }, t("autoHint")),
+            h(
+              "div",
+              { className: "qtr-keep" },
+              numberField("autoDetect", auto.detectSeconds, 5, 300, (value) => patchAuto({ detectSeconds: value })),
+              numberField("autoDebounce", auto.debounceSeconds, 5, 600, (value) => patchAuto({ debounceSeconds: value })),
+              numberField("autoInterval", auto.intervalMinutes, 0, 1440, (value) => patchAuto({ intervalMinutes: value })),
+              numberField("autoTimeout", auto.timeoutSeconds, 30, 600, (value) => patchAuto({ timeoutSeconds: value })),
+              numberField("autoRetry", auto.retrySeconds, 10, 600, (value) => patchAuto({ retrySeconds: value })),
+              numberField("autoRetryMax", auto.retryMaxSeconds, 60, 3600, (value) => patchAuto({ retryMaxSeconds: value }))
+            ),
+            h("div", { className: "qtr-hint" }, t("autoScope")),
+            h(
+              "div",
+              { className: "qtr-row" },
+              h("button", { type: "button", className: "qtr-btn", onClick: save, disabled: Boolean(busy) }, busy === "save" ? t("saving") : t("save")),
+              h("span", { className: "qtr-hint" }, t("saveSyncHint"))
+            )
+          ),
+
+          // 5. This plugin updates itself; every other bundle stays in the plugin page.
           panel(
             "secUpdate",
             null,

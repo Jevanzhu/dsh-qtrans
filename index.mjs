@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const autoLib = require('./lib/auto.js');
 const homeLib = require('./lib/home.js');
 const port = require('./lib/port.js');
 const settingsLib = require('./lib/settings.js');
@@ -70,6 +71,7 @@ function describeStatus(result) {
 function describePush(result) {
   const lines = ['已上传 ' + result.facts + ' 条事实 → ' + result.key];
   if (result.forced) lines.push('（强制覆盖，中转站原有 ' + (result.diff.counts.pull + result.diff.counts.conflict) + ' 项改动被盖掉）');
+  if (result.unchanged) lines.push('（中转站已经是这些值，这次没有写入）');
   for (const row of result.resolved || []) lines.push('  按版本  ' + row.key + '（' + row.note + '）');
   for (const row of result.pending || []) lines.push('  挂起  ' + row.key + '（' + row.note + '）');
   if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（不在同步范围，或只是本机路径）');
@@ -205,5 +207,39 @@ export function apply(ctx, config) {
   } catch (error) {
     const text = error && error.stack ? error.stack : String(error);
     console.warn('dsh-qtrans: 浏览器路由注册失败，命令仍可用 —', text);
+  }
+
+  // Auto-save is the same core with one more caller: it publishes, and a pull
+  // stays something a person does. Settings are read on every tick, so the page
+  // takes effect without a restart.
+  try {
+    const live = () => settingsLib.effective(config, homeLib.contextOf(ctx).stateDir);
+    const loop = autoLib.createLoop({
+      settings: () => live(),
+      fingerprint: () => autoLib.fingerprint(ctx, homeLib.contextOf(ctx)),
+      inspect: async () => {
+        const where = homeLib.contextOf(ctx);
+        const status = await port.status(ctx, where, live(), {});
+        return status.diff ? status.diff.counts : null;
+      },
+      publish: async (limits) => {
+        const where = homeLib.contextOf(ctx);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), limits.timeoutSeconds * 1000);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+        try {
+          return await port.push(ctx, where, live(), { signal: controller.signal });
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      log: (line) => {
+        if (ctx.logger && typeof ctx.logger.warn === 'function') ctx.logger.warn('dsh-qtrans: ' + line);
+      },
+    });
+    ctx.effect(() => loop.start(), 'qtrans: auto-save');
+  } catch (error) {
+    const text = error && error.stack ? error.stack : String(error);
+    console.warn('dsh-qtrans: 自动保存没起来，手动同步仍可用 —', text);
   }
 }
