@@ -12,7 +12,7 @@ lib/files.js · lib/home.js  文件事实；DSH home、profile 与插件自己�
 lib/settings.js · lib/credentials.js · lib/webdav.js  设置、本机凭据与 WebDAV 的最小实现
 lib/port.js                 唯一的同步编排点：status / push / pull / ping
 lib/state.js                读事实，写快照与 base.json
-lib/archive.js              中转站存档：写档、列档、按配额剪枝
+lib/archive.js              中转站存档：写档、列档、按配额剪枝、按名删除
 lib/plan.js                 三方比较（本机 / 中转站 / 上次同步）
 lib/materialize.js          把事实按本机版本与平台填回去
 lib/update.js               本插件自更新（Git 安装，不经过 npm）

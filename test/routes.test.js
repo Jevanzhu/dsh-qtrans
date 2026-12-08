@@ -59,6 +59,7 @@ async function testMountsEveryRoute() {
   const target = machine('mount');
   assert.deepEqual([...target.routes.keys()].sort(), [
     '/api/qtrans/archives',
+    '/api/qtrans/archives/remove',
     '/api/qtrans/ping',
     '/api/qtrans/pull',
     '/api/qtrans/push',
@@ -201,6 +202,31 @@ async function testHeldConflictComesBackOk() {
   }
 }
 
+/** The delete button's one request: name in, fresh list back, live snapshot untouched. */
+async function testDeleteArchiveOverHttp() {
+  const dav = await startDav();
+  try {
+    const a = machine('a', { agents: '# from A\n' });
+    await call(a, '/settings', settingsBody({ webdav: { url: dav.url, prefix: 'qtrans' } }));
+    const pushed = await json(await call(a, '/push', settingsBody({})));
+    const listed = await json(await call(a, '/archives', { method: 'GET' }));
+    assert.equal(listed.rows.length, 1);
+
+    const gone = await json(await call(a, '/archives/remove', settingsBody({ name: pushed.archive })));
+    assert.equal(gone.ok, true);
+    assert.equal(gone.removed, pushed.archive);
+    assert.deepEqual(gone.rows, [], '响应带回删完的列表，页面不用再问一次');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + pushed.archive), false);
+
+    const refused = await json(await call(a, '/archives/remove', settingsBody({ name: '../state.json' })));
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /存档名不认识/);
+    assert.equal(dav.store.has('/dav/qtrans/state.json'), true, '乱写的名字删不动当前版本');
+  } finally {
+    await dav.close();
+  }
+}
+
 async function testWithoutCarrier() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-routes-bare-'));
   const warnings = [];
@@ -323,7 +349,8 @@ async function testClientRegistersItsSeats() {
   // The form itself, painted once: the archive picker is a radio list whose
   // first row is always the relay's current version.
   const form = client.registered.find((entry) => entry.name === 'plugins.bundle.config').Component;
-  const tree = client.render(form, [
+  // One hook sequence, reused: the page is a pure function of these values.
+  const values = [
     {
       webdav: { url: 'https://dav.example', prefix: 'qtrans', hasPassword: true },
       include: {},
@@ -345,7 +372,8 @@ async function testClientRegistersItsSeats() {
     ],
     '',
     null,
-  ]);
+  ];
+  const tree = client.render(form, values);
 
   const radios = collect(tree, (node) => node.props.type === 'radio');
   assert.equal(radios.length, 2, '一行中转站当前版本，一行那个档');
@@ -371,6 +399,18 @@ async function testClientRegistersItsSeats() {
   assert.ok(sync, '同步面板画出来了');
   const syncSaves = collect(sync, (node) => node.props.className === 'qtr-btn' && node.children[0] === 'save');
   assert.equal(syncSaves.length, 1, '同步区自带保存按钮');
+
+  // Deleting an archive is armed by the picker: a row has to be chosen first, so
+  // a stray press cannot remove the relay's history.
+  const deleteButton = (root) =>
+    collect(root, (node) => node.props.className === 'qtr-btn qtr-btn--ghost' && node.children[0] === 'forget');
+  assert.equal(deleteButton(sync).length, 1, '存档可以逐个删');
+  assert.equal(deleteButton(sync)[0].props.disabled, true, '选的是当前版本时不给删');
+  const armed = client.render(
+    form,
+    values.map((value, index) => (index === 8 ? '20261207T121503123Z__DEVICE__web__push.json' : value))
+  );
+  assert.equal(deleteButton(armed)[0].props.disabled, false, '选中一个存档后就能删它');
 
   // Nothing to summarize before a relay exists, so the form opens itself.
   const blank = client.render(form, [
@@ -409,7 +449,7 @@ async function testPluginAppliesBothHalves() {
     logger: { warn: () => {} },
   };
   mod.apply(ctx, {});
-  assert.equal(routes.size, 7, '两个半边都要装起来');
+  assert.equal(routes.size, 8, '两个半边都要装起来');
   assert.equal(command.name, 'qtrans');
 }
 
@@ -421,6 +461,7 @@ const tests = [
   testStatusUnconfigured,
   testPushAndPullOverHttp,
   testHeldConflictComesBackOk,
+  testDeleteArchiveOverHttp,
   testWithoutCarrier,
   testUpdateWithoutManager,
 ];

@@ -91,6 +91,10 @@ window.__ModuleLoader__.load({
         archiveLive: "中转站当前版本（最新）",
         archiveNone: "还没有存档",
         archiveSafety: "恢复前",
+        forget: "删除选中的存档",
+        forgetting: "删除中…",
+        forgetHint: "删掉就不再占配额，也回不去了；中转站当前版本不受影响",
+        forgotten: "已删除存档 {name}",
         keepPerSlot: "每档位保留",
         keepTotal: "总共保留",
         keepHint: "单位是档；0 表示不留档。一个档位是一台机器上的一个 profile",
@@ -177,6 +181,10 @@ window.__ModuleLoader__.load({
         archiveLive: "Relay version (newest)",
         archiveNone: "No archives yet",
         archiveSafety: "before restore",
+        forget: "Delete the selected archive",
+        forgetting: "Deleting…",
+        forgetHint: "Gone for good and out of the quota; the relay's live snapshot is untouched",
+        forgotten: "Deleted archive {name}",
         keepPerSlot: "Keep per slot",
         keepTotal: "Keep in total",
         keepHint: "Counted in archives; 0 keeps none. One slot is one machine on one profile",
@@ -549,6 +557,29 @@ window.__ModuleLoader__.load({
           }
         };
 
+        // The picker already names one archive, so deleting needs no second
+        // dialog: two deliberate acts (pick it, then press this) and a message
+        // that says exactly what is gone.
+        const forget = async () => {
+          if (!picked) return;
+          setBusy("forget");
+          setNote(null);
+          try {
+            const data = await callJson("/api/qtrans/archives/remove", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: picked }),
+            });
+            setArchives(data.rows || []);
+            setPicked("");
+            setNote({ tone: "ok", text: fill(t("forgotten"), { name: data.removed }) });
+          } catch (error) {
+            setNote({ tone: "error", text: error.message });
+          } finally {
+            setBusy("");
+          }
+        };
+
         const describeUpdates = (data) => {
           const rows = data.rows || [];
           const behind = rows.filter((row) => row.status === "behind");
@@ -878,6 +909,16 @@ window.__ModuleLoader__.load({
               archives.length === 0 ? h("div", { className: "qtr-panel-note" }, t("archiveNone")) : null
             ),
             h("div", { className: "qtr-hint" }, t("archivesHint")),
+            h(
+              "div",
+              { className: "qtr-row" },
+              h(
+                "button",
+                { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: forget, disabled: Boolean(busy) || !picked },
+                busy === "forget" ? t("forgetting") : t("forget")
+              ),
+              h("span", { className: "qtr-hint" }, t("forgetHint"))
+            ),
             h(
               "div",
               { className: "qtr-row" },

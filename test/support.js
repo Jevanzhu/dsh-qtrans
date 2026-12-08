@@ -70,8 +70,10 @@ function startDav() {
       return;
     }
     if (req.method === 'DELETE') {
-      store.delete(key);
-      res.writeHead(204).end();
+      // A real WebDAV answers 404 for a resource that is already gone; a stub
+      // that says 204 for everything hides a caller deleting nothing.
+      const existed = store.delete(key);
+      res.writeHead(existed ? 204 : 404).end();
       return;
     }
     // A multistatus listing of one collection's direct members: all the archive

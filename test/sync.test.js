@@ -433,6 +433,32 @@ async function testRestoreArchive() {
  * as synced would read as a local deletion and let one plain push erase the relay's
  * copy — the failure mode this whole suite exists to keep out.
  */
+/** A picked archive can be deleted; the live snapshot and the others stay. */
+async function testDeleteArchive() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', {});
+    write(a.home, 'AGENTS.md', '# one\n');
+    const first = await port.push(a.ctx, a.where, settings, {});
+    await tick(5);
+    write(a.home, 'AGENTS.md', '# two\n');
+    const second = await port.push(a.ctx, a.where, settings, {});
+
+    const result = await port.removeArchive(settings, first.archive);
+    assert.equal(result.removed, first.archive);
+    assert.deepEqual(result.rows.map((row) => row.name), [second.archive], '删掉的从列表里消失，别的还在');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + first.archive), false, '中转站上真的没了');
+    assert.equal(dav.store.has('/dav/qtrans/archive/' + second.archive), true);
+    assert.equal(dav.store.has('/dav/qtrans/state.json'), true, '当前版本不是存档，不受影响');
+
+    await assert.rejects(() => port.removeArchive(settings, '../state.json'), /存档名不认识/, '只删自己写过的名字');
+    assert.equal(dav.store.has('/dav/qtrans/state.json'), true, '乱写的名字删不动当前版本');
+    await assert.rejects(() => port.removeArchive(settings, first.archive), /没有了/, '再删一次要说清楚它已经不在了');
+  } finally {
+    await dav.close();
+  }
+}
 async function testFailedFactNeverReachesTheBaseline() {
   const dav = await startDav();
   try {
@@ -576,6 +602,7 @@ const tests = [
   testArchivePruneKeepsTheQuota,
   testArchiveOffWritesNothing,
   testRestoreArchive,
+  testDeleteArchive,
   testFailedFactNeverReachesTheBaseline,
   testPushClearsDeclinedFactsTheRelayDropped,
   testRestoreWithArchivingOff,

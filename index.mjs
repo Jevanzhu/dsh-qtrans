@@ -17,6 +17,7 @@ const USAGE = [
   '/qtrans pull [--force] — 拉取，并按本机版本与平台填进来',
   '/qtrans archives — 列出中转站上的存档',
   '/qtrans restore <存档名> — 回到某一个存档（恢复前的状态也会留档）',
+  '/qtrans delete <存档名> — 删掉中转站上的一个存档，删了就回不去',
   '/qtrans ping — 测试 WebDAV 可达性',
   '/qtrans update [--check] — 从 Git 仓库安装时更新本插件',
 ].join('\n');
@@ -105,7 +106,13 @@ function describeArchives(result) {
     lines.push('  ' + formatTime(row.at) + '  ' + row.device + ' · ' + row.profile + kind + size);
   }
   if (result.rows.length > 20) lines.push('  …还有 ' + (result.rows.length - 20) + ' 个');
-  if (result.rows.length > 0) lines.push('/qtrans restore <存档名> 回到其中一个');
+  if (result.rows.length > 0) lines.push('/qtrans restore <存档名> 回到其中一个；/qtrans delete <存档名> 删掉一个');
+  return lines.join('\n');
+}
+
+function describeForget(result) {
+  const lines = ['已删除存档 ' + result.removed];
+  lines.push('中转站还剩 ' + result.rows.length + ' 个存档');
   return lines.join('\n');
 }
 
@@ -155,6 +162,11 @@ async function run(ctx, config, args, signal) {
       const name = args[1];
       if (!name) throw new Error('要恢复哪一个？先跑 /qtrans archives 看名字');
       return describePull(await port.pull(ctx, where, settings, { archive: name, signal }));
+    }
+    case 'delete': {
+      const name = args[1];
+      if (!name) throw new Error('要删哪一个？先跑 /qtrans archives 看名字');
+      return describeForget(await port.removeArchive(settings, name, { signal }));
     }
     case 'ping': {
       const result = await port.ping(settings, { signal });
