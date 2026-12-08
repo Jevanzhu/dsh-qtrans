@@ -487,20 +487,20 @@ function testAutoLimits() {
   assert.equal(settingsLib.DEFAULTS.auto.enabled, false, '自动保存默认关闭');
   assert.deepEqual(autoLib.limitsOf({ auto: {} }), {
     enabled: false,
-    detectSeconds: 10,
-    debounceSeconds: 30,
-    intervalMinutes: 30,
-    retrySeconds: 30,
-    retryMaxSeconds: 600,
+    detectSeconds: 300,
+    debounceSeconds: 600,
+    intervalMinutes: 1440,
+    retrySeconds: 600,
+    retryMaxSeconds: 3600,
     timeoutSeconds: 120,
-  }, '没填就是默认值');
+  }, '没填就是默认值，并且取每一档最省的一端');
 
   const wild = autoLib.limitsOf({ auto: { enabled: 'yes', detectSeconds: 0, debounceSeconds: 99999, intervalMinutes: -5, retrySeconds: 'x' } });
   assert.equal(wild.enabled, true);
   assert.equal(wild.detectSeconds, 5, '下限挡住手改出来的 0，否则一秒一次请求');
   assert.equal(wild.debounceSeconds, 600);
   assert.equal(wild.intervalMinutes, 0, '0 是合法值：关掉定时那一档');
-  assert.equal(wild.retrySeconds, 30, '读不出数字就回到默认');
+  assert.equal(wild.retrySeconds, 600, '读不出数字就回到默认');
 }
 
 /** The fingerprint moves when DSH changes, and not when qtrans writes its own files. */
@@ -535,7 +535,9 @@ async function testAutoLoop() {
   let failing = false;
   const saves = [];
   const loop = autoLib.createLoop({
-    settings: () => ({ auto: { enabled: true, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 0 } }),
+    // Every window is stated here: this test is about the clock, so it must not
+    // move when the shipped defaults do.
+    settings: () => ({ auto: { enabled: true, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 0, retrySeconds: 30, retryMaxSeconds: 600 } }),
     fingerprint: async () => printed,
     inspect: async () => ({ push: 0 }),
     publish: async () => {

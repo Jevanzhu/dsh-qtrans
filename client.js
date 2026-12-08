@@ -17,12 +17,12 @@ window.__ModuleLoader__.load({
     // restated here and test/routes.test.js keeps it equal to lib/settings.js.
     const AUTO_DEFAULTS = {
       enabled: false,
-      detectSeconds: 10,
-      debounceSeconds: 30,
-      intervalMinutes: 30,
+      detectSeconds: 300,
+      debounceSeconds: 600,
+      intervalMinutes: 1440,
       timeoutSeconds: 120,
-      retrySeconds: 30,
-      retryMaxSeconds: 600,
+      retrySeconds: 600,
+      retryMaxSeconds: 3600,
     };
 
     const DICT = {
