@@ -78,6 +78,7 @@ async function testSettingsRoundTrip() {
   assert.equal(before.settings.webdav.hasPassword, false, '默认没有密码');
   assert.equal(before.settings.include.config, true);
   assert.equal(before.meta.profile, 'desktop');
+  assert.equal(before.meta.version, require('../package.json').version, '页面拿得到装的是哪一版');
 
   const saved = await json(
     await call(
@@ -357,7 +358,7 @@ async function testClientRegistersItsSeats() {
       keep: { perSlot: 5, total: 30 },
       auto: { enabled: false, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 30, timeoutSeconds: 120, retrySeconds: 30, retryMaxSeconds: 600 },
     },
-    { profile: 'desktop', home: '/home/u/.dsh' },
+    { profile: 'desktop', home: '/home/u/.dsh', version: '0.2.0' },
     {
       diff: { counts: { push: 1, pull: 2, conflict: 0 }, rows: [] },
       local: { facts: 3, skipped: [] },
@@ -375,6 +376,10 @@ async function testClientRegistersItsSeats() {
     null,
   ];
   const tree = client.render(form, values);
+
+  const badge = collect(tree, (node) => node.props.className === 'qtr-ver');
+  assert.equal(badge.length, 1, '页头显示装的是哪一版');
+  assert.deepEqual(badge[0].children, ['v0.2.0'], '版本来自 Host，不是页面自己猜的');
 
   const radios = collect(tree, (node) => node.props.type === 'radio');
   assert.equal(radios.length, 2, '一行中转站当前版本，一行那个档');
@@ -444,6 +449,7 @@ async function testClientRegistersItsSeats() {
     null,
   ]);
   assert.equal(collect(blank, (node) => node.props.className === 'qtr-fold').length, 0, '没配好时不收起');
+  assert.equal(collect(blank, (node) => node.props.className === 'qtr-ver').length, 0, 'Host 没给版本就不画');
   assert.equal(collect(blank, (node) => node.props.placeholder === 'webdavUrlHint').length, 1, '没配好时直接给表单');
   assert.equal(collect(blank, (node) => node.props.className === 'qtr-btn' && node.children[0] === 'save').length, 3, '连接展开时三块各自有保存');
 
@@ -488,6 +494,41 @@ async function testPluginAppliesBothHalves() {
   assert.equal(command.name, 'qtrans');
 }
 
+/** A check that never reached GitHub is unknown, not up to date. */
+function testUpdateSummaryIsHonest() {
+  const client = loadClient();
+  const t = (key) => key;
+
+  const offline = client.api.describeUpdates(
+    { rows: [{ name: 'dsh-qtrans', status: 'unreachable', error: '读不到那个提交的 package.json：请求超时（20 秒）' }] },
+    t
+  );
+  assert.equal(offline.split('\n')[0], 'updateUnknown', '查不成不能说成最新');
+  assert.match(offline, /请求超时/, '原因跟在后面');
+  assert.ok(!offline.includes('updateCurrent'), '一行没查成，就足以否定"都是最新的"');
+
+  const fresh = client.api.describeUpdates({ rows: [{ name: 'dsh-qtrans', status: 'current', from: '0.2.0' }] }, t);
+  assert.equal(fresh, 'updateCurrent', '每一行都查成了才说最新');
+
+  const behind = client.api.describeUpdates(
+    { rows: [{ name: 'dsh-qtrans', status: 'behind', from: '0.1.0', version: '0.2.0', pinned: true }] },
+    t
+  );
+  assert.equal(behind.split('\n')[0], 'updateFound');
+  assert.match(behind, /0\.1\.0 → 0\.2\.0/);
+
+  const mixed = client.api.describeUpdates(
+    {
+      rows: [
+        { name: 'dsh-qtrans', status: 'current', from: '0.2.0' },
+        { name: 'dsh-qtrans', status: 'unreachable', error: '请求超时（20 秒）' },
+      ],
+    },
+    t
+  );
+  assert.equal(mixed.split('\n')[0], 'updateUnknown', '一行成功不能替另一行担保');
+}
+
 const tests = [
   testMountsEveryRoute,
   testPluginAppliesBothHalves,
@@ -499,6 +540,7 @@ const tests = [
   testDeleteArchiveOverHttp,
   testWithoutCarrier,
   testUpdateWithoutManager,
+  testUpdateSummaryIsHonest,
 ];
 
 run(tests);

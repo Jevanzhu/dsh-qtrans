@@ -282,6 +282,98 @@ async function testCommandWiring() {
   assert.match(help.text, /update/);
 }
 
+/** The manifest read goes through the API host, the one `headOf` already needs. */
+async function testManifestReadsThroughTheApi() {
+  const seen = [];
+  const file = (body) => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    async json() {
+      return body;
+    },
+  });
+  const fake = async (url, init) => {
+    seen.push({ url, accept: init.headers.accept });
+    const raw = JSON.stringify({ name: 'dsh-qtrans', version: '0.2.0' });
+    return file({ encoding: 'base64', content: Buffer.from(raw).toString('base64') });
+  };
+
+  const pkg = await update.manifestOf('Jevanzhu/dsh-qtrans', SHA_NEW, '', { fetch: fake });
+  assert.deepEqual(pkg, { name: 'dsh-qtrans', version: '0.2.0' });
+  assert.equal(seen[0].url, 'https://api.github.com/repos/Jevanzhu/dsh-qtrans/contents/package.json?ref=' + SHA_NEW);
+  assert.equal(seen[0].accept, 'application/vnd.github+json');
+
+  await update.manifestOf('o/r', SHA_NEW, '/pkg/sub/', { fetch: fake });
+  assert.equal(seen[1].url, 'https://api.github.com/repos/o/r/contents/pkg/sub/package.json?ref=' + SHA_NEW, 'path: 目录要带上');
+
+  await update.manifestOf('o/r', SHA_NEW, 'a b', { fetch: fake });
+  assert.match(seen[2].url, /contents\/a%20b\/package\.json/, '目录里的空格要转义');
+
+  const broken = async () => file({ encoding: 'base64', content: Buffer.from('{oops').toString('base64') });
+  await assert.rejects(() => update.manifestOf('o/r', SHA_NEW, '', { fetch: broken }), /不是合法 JSON/);
+
+  const inlined = async () => file({ encoding: 'none', content: '' });
+  await assert.rejects(() => update.manifestOf('o/r', SHA_NEW, '', { fetch: inlined }), /读不到那个提交的 package.json/);
+}
+
+/** The failures a person can act on are named; nothing arrives as raw Node text. */
+async function testManifestNamesItsFailures() {
+  const timeout = async () => {
+    const error = new Error('The operation was aborted due to timeout');
+    error.name = 'TimeoutError';
+    throw error;
+  };
+  await assert.rejects(
+    () => update.manifestOf('o/r', SHA_NEW, '', { fetch: timeout }),
+    (error) => /读不到那个提交的 package.json/.test(error.message) && /请求超时（20 秒）/.test(error.message) && !/aborted/.test(error.message),
+    '超时说中文，并且说清等了多少秒'
+  );
+
+  const limited = async () => ({
+    ok: false,
+    status: 403,
+    headers: { get: (name) => (name === 'x-ratelimit-remaining' ? '0' : null) },
+    async json() {
+      return {};
+    },
+  });
+  await assert.rejects(() => update.manifestOf('o/r', SHA_NEW, '', { fetch: limited }), /GITHUB_TOKEN/, '限额用完要给出办法');
+
+  const missing = async () => ({ ok: false, status: 404, headers: { get: () => null }, async json() { return {}; } });
+  await assert.rejects(() => update.manifestOf('o/r', SHA_NEW, '', { fetch: missing }), /HTTP 404/);
+
+  const refused = async () => ({ ok: false, status: 403, headers: { get: () => '47' }, async json() { return {}; } });
+  await assert.rejects(() => update.manifestOf('o/r', SHA_NEW, '', { fetch: refused }), /HTTP 403/, '403 不一定是限额，不猜');
+}
+
+/** A blocked raw host no longer matters: the check never asks it anything. */
+async function testCheckSurvivesABlockedRawHost() {
+  const box = machine([{ name: 'dsh-qtrans', installed: true, version: '0.1.0', update: 'git', source: PLUGIN, enabled: true }]);
+  const asked = [];
+  const fake = async (url) => {
+    asked.push(url);
+    if (/raw\.githubusercontent\.com/.test(url)) throw new Error('The operation was aborted due to timeout');
+    if (/\/commits\?per_page=1$/.test(url)) {
+      return { ok: true, status: 200, headers: { get: () => null }, async json() { return [{ sha: SHA_NEW }]; } };
+    }
+    if (/\/contents\/package\.json\?ref=/.test(url)) {
+      const raw = JSON.stringify({ name: 'dsh-qtrans', version: '0.2.0' });
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        async json() { return { encoding: 'base64', content: Buffer.from(raw).toString('base64') }; },
+      };
+    }
+    throw new Error('unexpected url ' + url);
+  };
+  const rows = await update.check(box.ctx, { fetch: fake });
+  assert.equal(rows[0].status, 'behind');
+  assert.equal(rows[0].version, '0.2.0');
+  assert.ok(!asked.some((url) => /raw\.githubusercontent/.test(url)), '一次都不问 raw 域');
+}
+
 const tests = [
   testParse,
   testSpecOf,
@@ -299,6 +391,9 @@ const tests = [
   testUnpinnedApplyReinstallsPinned,
   testUnpinnedApplyReportsHotReload,
   testPinnedStillUsesHostUpdate,
+  testManifestReadsThroughTheApi,
+  testManifestNamesItsFailures,
+  testCheckSurvivesABlockedRawHost,
   testCommandWiring,
 ];
 

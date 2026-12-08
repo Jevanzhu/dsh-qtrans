@@ -60,7 +60,7 @@ dsh plugin --profile web add github:Jevanzhu/dsh-qtrans
 
 ## 插件更新
 
-本插件从 Git 安装时没有版本发现渠道：`/qtrans update` 读头提交的版本，更高才动。钉了提交的交给 `updateBundle`；只写仓库的按新提交重装，`expected` 让 DSH 在版本不符时撤销。同版本、更低、改名只报告；`--check` 只看不动。进页面自查一次，只碰自己，限流可设 `GITHUB_TOKEN`。
+本插件从 Git 安装时没有版本发现渠道：页头显示当前版本号，`/qtrans update` 读头提交的版本，更高才动。钉了提交的交给 `updateBundle`；只写仓库的按新提交重装，`expected` 让 DSH 在版本不符时撤销。同版本、更低、改名只报告；`--check` 只看不动。进页面自查一次，只碰自己，限流可设 `GITHUB_TOKEN`。
 
 ## 测试
 

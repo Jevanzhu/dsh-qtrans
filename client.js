@@ -84,6 +84,7 @@ window.__ModuleLoader__.load({
         updateReinstall: "（重装）",
         updateCurrent: "插件都是最新的",
         updateFound: "{n} 个可更新",
+        updateUnknown: "{n} 个没能确认是否最新",
         updateBanner: "可更新：{list}",
         force: "允许覆盖（冲突也按这个方向解决）",
         saved: "已保存",
@@ -184,6 +185,7 @@ window.__ModuleLoader__.load({
         updateReinstall: " (reinstall)",
         updateCurrent: "Every plugin is current",
         updateFound: "{n} update(s) available",
+        updateUnknown: "{n} could not be checked",
         updateBanner: "Update available: {list}",
         force: "Allow overwriting (conflicts resolve this way too)",
         saved: "Saved",
@@ -237,7 +239,8 @@ window.__ModuleLoader__.load({
 .qtr-hero{display:flex;align-items:flex-start;gap:12px}
 .qtr-hero-mark{display:inline-flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary)}
 .qtr-hero-text{display:grid;gap:3px;flex:1;min-width:0}
-.qtr-title{font-size:15px;font-weight:600;line-height:1.4}
+.qtr-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;line-height:1.4}
+.qtr-ver{font-size:11px;font-weight:500;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .qtr-sub{margin:0;font-size:12px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}
 .qtr-pill{flex:none;display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 10px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);font-size:11px;line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
 .qtr-pill:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -369,6 +372,34 @@ window.__ModuleLoader__.load({
         .filter((row) => row.status === "behind")
         .map((row) => row.name + " " + row.from + " → " + row.version)
         .join("、");
+    }
+
+    /**
+     * What the update check reports back.
+     *
+     * "Everything is current" is a claim about every row, so it is made only when
+     * every row makes it. A check that never reached GitHub is unknown, not up to
+     * date — and saying otherwise is the one thing this line must not do.
+     * @param data `{rows, applied}` from the update route.
+     * @param t Locale lookup, passed in so this stays a pure function.
+     */
+    function describeUpdates(data, t) {
+      const rows = data.rows || [];
+      const behind = rows.filter((row) => row.status === "behind");
+      const unknown = rows.filter((row) => row.status !== "current" && row.status !== "behind");
+      const lines = [];
+      if (rows.length === 0) lines.push(t("updateNone"));
+      else if (behind.length > 0) {
+        lines.push(fill(t("updateFound"), { n: behind.length }));
+        for (const row of behind) lines.push("  " + row.name + "  " + row.from + " → " + row.version + (row.pinned ? "" : t("updateReinstall")));
+      } else if (unknown.length > 0) lines.push(fill(t("updateUnknown"), { n: unknown.length }));
+      else lines.push(t("updateCurrent"));
+      for (const row of unknown) lines.push("  " + row.name + ": " + (row.error || row.status));
+      for (const row of data.applied || []) {
+        if (!row.ok) lines.push("  " + row.name + ": " + row.error);
+        else lines.push("  " + row.name + " → " + row.to + (row.reinstalled ? t("updateReinstall") : ""));
+      }
+      return lines.join("\n");
     }
 
     // Two arrows trading places: the glyph for "move this machine's facts to
@@ -616,27 +647,6 @@ window.__ModuleLoader__.load({
           }
         };
 
-        const describeUpdates = (data) => {
-          const rows = data.rows || [];
-          const behind = rows.filter((row) => row.status === "behind");
-          const lines = [];
-          if (rows.length === 0) lines.push(t("updateNone"));
-          else if (behind.length === 0) lines.push(t("updateCurrent"));
-          else {
-            lines.push(fill(t("updateFound"), { n: behind.length }));
-            for (const row of behind) lines.push("  " + row.name + "  " + row.from + " → " + row.version + (row.pinned ? "" : t("updateReinstall")));
-          }
-          for (const row of rows) {
-            if (row.status === "current" || row.status === "behind") continue;
-            lines.push("  " + row.name + ": " + (row.error || row.status));
-          }
-          for (const row of data.applied || []) {
-            if (!row.ok) lines.push("  " + row.name + ": " + row.error);
-            else lines.push("  " + row.name + " → " + row.to + (row.reinstalled ? t("updateReinstall") : ""));
-          }
-          return lines.join("\n");
-        };
-
         const checkUpdates = async () => {
           setBusy("check");
           setNote(null);
@@ -647,7 +657,7 @@ window.__ModuleLoader__.load({
               body: JSON.stringify({ apply: false }),
             });
             setUpdateHint(behindOf(data));
-            setNote({ tone: "ok", text: describeUpdates(data) });
+            setNote({ tone: "ok", text: describeUpdates(data, t) });
           } catch (error) {
             setNote({ tone: "error", text: error.message });
           } finally {
@@ -666,7 +676,7 @@ window.__ModuleLoader__.load({
             });
             const applied = data.applied || [];
             setUpdateHint(behindOf(data));
-            setNote({ tone: applied.some((row) => !row.ok) ? "error" : "ok", text: describeUpdates(data) });
+            setNote({ tone: applied.some((row) => !row.ok) ? "error" : "ok", text: describeUpdates(data, t) });
           } catch (error) {
             setNote({ tone: "error", text: error.message });
           } finally {
@@ -797,7 +807,14 @@ window.__ModuleLoader__.load({
             h(
               "div",
               { className: "qtr-hero-text" },
-              h("div", { className: "qtr-title" }, t("title")),
+              h(
+                "div",
+                { className: "qtr-title" },
+                t("title"),
+                // Only the Host knows which build is installed; a page that
+                // reached an older Host has no version to show and shows none.
+                meta && meta.version ? h("span", { className: "qtr-ver" }, "v" + meta.version) : null
+              ),
               h("p", { className: "qtr-sub" }, t("desc"))
             ),
             h("span", { className: "qtr-pill", "data-tone": tone }, t(toneKey))
@@ -1076,6 +1093,7 @@ window.__ModuleLoader__.load({
 
     exports.apply = apply;
     exports.inject = inject;
+    exports.describeUpdates = describeUpdates;
     return module.exports;
   },
 });
