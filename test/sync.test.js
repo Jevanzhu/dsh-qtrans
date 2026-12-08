@@ -588,9 +588,49 @@ async function testAbortSignalReachesTheRelay() {
   }
 }
 
+/**
+ * A pull is not stopped by a clean local change. It takes only what the relay
+ * moved, leaves this machine's own edit alone, and names it — the edit still
+ * comes back as an upload next time, so nothing is silently dropped.
+ */
+async function testPullKeepsLocalChanges() {
+  const dav = await startDav();
+  try {
+    const settings = settingsOf(dav.url);
+    const a = machine('a', {});
+    write(a.home, 'AGENTS.md', '# shared\n');
+    write(a.home, 'skills/demo/SKILL.md', '# demo v1\n');
+    await port.push(a.ctx, a.where, settings, {});
+
+    const b = machine('b', {});
+    fs.rmSync(path.join(b.home, 'AGENTS.md'), { force: true });
+    await port.pull(b.ctx, b.where, settings, {});
+
+    // Two machines, two files: neither row is a conflict.
+    write(b.home, 'AGENTS.md', '# from B\n');
+    write(a.home, 'skills/demo/SKILL.md', '# demo v2\n');
+    await port.push(a.ctx, a.where, settings, {});
+
+    const pulled = await port.pull(b.ctx, b.where, settings, {});
+    assert.deepEqual(pulled.wrote, ['skill:skills/demo/SKILL.md'], '中转站动过的那条照常落地');
+    assert.deepEqual(pulled.unsent.map((row) => row.key), ['instruction:AGENTS.md'], '本机那条报出来，不是拦下来');
+    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n', '本机的改动原样留着');
+
+    const status = await port.status(b.ctx, b.where, settings);
+    assert.deepEqual(status.diff.counts, { same: 1, push: 1, pull: 0, conflict: 0 }, '下一次仍欠一次上传');
+
+    const forced = await port.pull(b.ctx, b.where, settings, { force: true });
+    assert.deepEqual(forced.unsent, [], '强制拉取摊开之后没有剩下的');
+    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# shared\n', '--force 才让中转站盖掉本机');
+  } finally {
+    await dav.close();
+  }
+}
+
 const tests = [
   testPushThenPull,
   testConflictIsHeldOnPull,
+  testPullKeepsLocalChanges,
   testHeldConflictDoesNotStopPush,
   testVersionSettlesAPluginDisagreement,
   testDeclinedFactStaysOut,

@@ -600,6 +600,84 @@ async function testAutoLoop() {
   assert.equal(off.snapshot().enabled, false, '关掉时连指纹都不读');
 }
 
+/**
+ * A change made before startup is not "already published".
+ *
+ * The fingerprint taken at boot is the state at boot: taking it as published is
+ * what makes an edit from yesterday invisible until the daily comparison. The
+ * boot debt is settled by one full comparison after the quiet period, so nothing
+ * is uploaded when nothing is owed, and the edit is not lost when it is.
+ */
+async function testAutoBootPublishesWhatWasAlreadyChanged() {
+  let now = 1000;
+  let owed = 2;
+  let inspected = 0;
+  const saves = [];
+  const make = () =>
+    autoLib.createLoop({
+      // Every window is stated: this test is about the clock.
+      settings: () => ({ auto: { enabled: true, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 0 } }),
+      fingerprint: async () => 'unchanged since boot',
+      inspect: async () => {
+        inspected += 1;
+        return { push: owed };
+      },
+      publish: async () => {
+        saves.push(now);
+        return { facts: owed };
+      },
+      clock: { now: () => now, setTimer: () => 1, clearTimer: () => {} },
+      log: () => {},
+    });
+
+  const loop = make();
+  await loop.tick();
+  assert.deepEqual(saves, [], '开机第一眼只记基线');
+  assert.equal(inspected, 0, '开机不读中转站');
+  assert.equal(loop.snapshot().pending, true, '开机欠一次确认');
+
+  now = 20000;
+  await loop.tick();
+  assert.deepEqual(saves, [], '先等静默期，装配噪声不算改动');
+
+  now = 40000;
+  await loop.tick();
+  assert.deepEqual(saves, [40000], '静默期过、比对确实欠着才补传');
+  assert.equal(inspected, 1);
+  assert.match(loop.snapshot().note, /补传/);
+  assert.equal(loop.snapshot().pending, false, '补传过就不再欠');
+
+  now = 60000;
+  await loop.tick();
+  assert.deepEqual(saves, [40000], '补传只做一次');
+
+  // A machine that owes nothing is left alone: the comparison answers, and no
+  // request goes out.
+  owed = 0;
+  now = 100000;
+  const quiet = make();
+  await quiet.tick();
+  now = 140000;
+  await quiet.tick();
+  assert.equal(saves.length, 1, '没有欠账就不写');
+  assert.equal(quiet.snapshot().pending, false, '比对过就不再欠');
+
+  // An unreachable relay answers nothing, which is not the same as "nothing owed".
+  const offline = autoLib.createLoop({
+    settings: () => ({ auto: { enabled: true, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 0 } }),
+    fingerprint: async () => 'unchanged',
+    inspect: async () => null,
+    publish: async () => {
+      throw new Error('问不到就不能写');
+    },
+    clock: { now: () => now, setTimer: () => 1, clearTimer: () => {} },
+  });
+  await offline.tick();
+  now += 40000;
+  await offline.tick();
+  assert.equal(offline.snapshot().pending, true, '中转站不可达时这笔账还留着');
+}
+
 const tests = [
   testCaptureConfig,
   testCaptureMarketIndexes,
@@ -629,6 +707,7 @@ const tests = [
   testAutoLimits,
   testAutoFingerprint,
   testAutoLoop,
+  testAutoBootPublishesWhatWasAlreadyChanged,
 ];
 
 run(tests);

@@ -132,6 +132,7 @@ function describePull(result) {
   for (const row of result.failed) lines.push('  失败  ' + row.key + ': ' + row.error);
   for (const row of result.resolved || []) lines.push('  按版本  ' + row.key + '（' + row.note + '）');
   for (const row of result.pending || []) lines.push('  挂起  ' + row.key + '（' + row.note + '）');
+  for (const row of result.unsent || []) lines.push('  未上传  ' + row.key + '（' + row.note + '）');
   if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（不在同步范围，或只是本机路径）');
   lines.push(
     '来自 ' +

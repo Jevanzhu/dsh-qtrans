@@ -85,6 +85,8 @@ window.__ModuleLoader__.load({
         updateCurrent: "插件都是最新的",
         updateFound: "{n} 个可更新",
         updateUnknown: "{n} 个没能确认是否最新",
+        unsentKept: "本机还有 {n} 条改动没有上传，这次拉取没有动它们",
+        unsentWhy: "本机改过，还没有上传",
         updateBanner: "可更新：{list}",
         force: "允许覆盖（冲突也按这个方向解决）",
         saved: "已保存",
@@ -186,6 +188,8 @@ window.__ModuleLoader__.load({
         updateCurrent: "Every plugin is current",
         updateFound: "{n} update(s) available",
         updateUnknown: "{n} could not be checked",
+        unsentKept: "{n} change(s) here are not uploaded yet; this pull left them alone",
+        unsentWhy: "changed here, not uploaded yet",
         updateBanner: "Update available: {list}",
         force: "Allow overwriting (conflicts resolve this way too)",
         saved: "Saved",
@@ -613,6 +617,10 @@ window.__ModuleLoader__.load({
             for (const row of data.warnings || []) lines.push(row);
             for (const row of data.resolved || []) lines.push("  " + row.key + " · " + row.note);
             for (const row of data.pending || []) lines.push("  " + row.key + " · " + t("heldWhy"));
+            if (data.unsent && data.unsent.length > 0) {
+              lines.push(fill(t("unsentKept"), { n: data.unsent.length }));
+              for (const row of data.unsent) lines.push("  " + row.key + " · " + t("unsentWhy"));
+            }
             if (data.wrote.length > 0) lines.push(t("restart"));
             setNote({ tone: data.failed && data.failed.length ? "error" : "ok", text: lines.join("\n") });
             await refresh();
