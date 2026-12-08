@@ -122,6 +122,13 @@ async function testSettingsRoundTrip() {
 
   const after = await json(await call(target, '/settings', { method: 'GET' }));
   assert.deepEqual(after.settings, again.settings);
+
+  // Facts this machine keeps to itself are a setting, and the page is where they
+  // are named: the list round-trips and lands in settings.json.
+  assert.deepEqual(after.settings.exclude.config, ['agent-default-model'], '默认把默认模型留在家');
+  const keptHome = await json(await call(target, '/settings', settingsBody({ exclude: { config: ['permission'] } })));
+  assert.deepEqual(keptHome.settings.exclude.config, ['permission'], '页面改的列表回来了');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(store, 'settings.json'), 'utf8')).exclude.config, ['permission'], '落在本机设置里');
 }
 
 async function testStatusUnconfigured() {
@@ -156,7 +163,7 @@ async function testPushAndPullOverHttp() {
     assert.equal(before.diff.counts.pull, 1);
 
     const pulled = await json(await call(b, '/pull', settingsBody({})));
-    assert.deepEqual(pulled.wrote, ['instruction:AGENTS.md']);
+    assert.deepEqual(pulled.wrote, ['AGENTS.md']);
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from A\n');
 
     const after = await json(await call(b, '/status', { method: 'GET' }));
@@ -193,7 +200,7 @@ async function testHeldConflictComesBackOk() {
 
     const held = await json(await call(b, '/pull', settingsBody({})));
     assert.equal(held.ok, true, '挂起是结果，不是请求失败');
-    assert.deepEqual(held.pending.map((row) => row.key), ['instruction:AGENTS.md']);
+    assert.deepEqual(held.pending.map((row) => row.key), ['AGENTS.md']);
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n');
 
     const after = await json(await call(b, '/status', { method: 'GET' }));
@@ -356,12 +363,20 @@ async function testClientRegistersItsSeats() {
       webdav: { url: 'https://dav.example', prefix: 'qtrans', hasPassword: true },
       include: {},
       keep: { perSlot: 5, total: 30 },
+      exclude: { config: ['permission'] },
       auto: { enabled: false, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 30, timeoutSeconds: 120, retrySeconds: 30, retryMaxSeconds: 600 },
     },
     { profile: 'desktop', home: '/home/u/.dsh', version: '0.2.0' },
     {
       diff: { counts: { push: 1, pull: 2, conflict: 0 }, rows: [] },
-      local: { facts: 3, skipped: [] },
+      local: {
+        facts: 3,
+        skipped: [],
+        entries: [
+          { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model' },
+          { id: 'permission', name: '@deepseek-ai/dsh-permission' },
+        ],
+      },
       remote: { createdAt: '2026-12-07T12:00:00.000Z', facts: 3, originProfile: 'web', platform: 'win32', dsh: '1.0.0' },
       baseAt: null,
     },
@@ -408,6 +423,15 @@ async function testClientRegistersItsSeats() {
     1,
     '自动保存区自带保存按钮'
   );
+
+  // One switch per entry this machine carries: ticked means it travels.
+  const chip = (id) => collect(tree, (node) => node.props.className === 'qtr-chip' && node.props.title === id)[0];
+  const box = (node) => collect(node, (candidate) => candidate.props.type === 'checkbox')[0];
+  assert.ok(chip('agent-default-model'), '每个带配置的条目一个开关');
+  assert.equal(box(chip('agent-default-model')).props.checked, true, '勾着就是在同步');
+  assert.ok(chip('permission'), '留在家里的那一条也在列');
+  assert.equal(box(chip('permission')).props.checked, false, '取消勾选的跟着取消了');
+  assert.equal(collect(tree, (node) => node.props.className === 'qtr-label' && node.children[0] === 'excludeLabel').length, 1, '这一组有名字');
 
   // Setup folds away once it is filled in: one summary line plus an Edit button.
   const folds = collect(tree, (node) => node.props.className === 'qtr-fold');

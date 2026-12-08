@@ -30,7 +30,7 @@ function formatTime(value) {
   return date.toLocaleString('zh-CN', { hour12: false });
 }
 
-function describeStatus(result) {
+function describeStatus(result, settings) {
   const lines = [];
   const skipped = result.local.skipped.length > 0 ? '（跳过 ' + result.local.skipped.length + ' 项）' : '';
   lines.push('本机 ' + result.local.facts + ' 条事实' + skipped);
@@ -52,6 +52,8 @@ function describeStatus(result) {
     );
   }
   lines.push('上次同步: ' + formatTime(result.baseAt));
+  const kept = (settings && settings.exclude && settings.exclude.config) || [];
+  if (kept.length > 0) lines.push('不同步 ' + kept.length + ' 条配置: ' + kept.join('、'));
 
   if (!result.diff) {
     lines.push('差异未知：中转站不可达');
@@ -154,7 +156,7 @@ async function run(ctx, config, args, signal) {
 
   switch (sub) {
     case 'status':
-      return describeStatus(await port.status(ctx, where, settings, { signal }));
+      return describeStatus(await port.status(ctx, where, settings, { signal }), settings);
     case 'push':
       return describePush(await port.push(ctx, where, settings, { force: args.includes('--force'), signal }));
     case 'pull':

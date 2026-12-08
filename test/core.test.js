@@ -134,8 +134,8 @@ async function testCapturePluginsAndFiles() {
   const doc = await state.capture(box.ctx, box.where, ALL);
   assert.deepEqual(doc.facts['plugin:dsh-context'], { spec: 'dsh-context@0.90.1', enabled: true });
   assert.equal(Object.hasOwn(doc.facts, 'plugin:dsh-web-app'), false, '随 DSH 装的包不算本 profile 的依赖');
-  assert.equal(doc.facts['instruction:AGENTS.md'], '# rules\n');
-  assert.equal(doc.facts['skill:skills/demo/SKILL.md'], '# demo\n');
+  assert.equal(doc.facts['AGENTS.md'], '# rules\n');
+  assert.equal(doc.facts['skills/demo/SKILL.md'], '# demo\n');
   assert.deepEqual(
     Object.keys(doc.facts).filter((key) => key.indexOf('preset:') === 0 || key.indexOf('instruction:prompt-inject') === 0),
     [],
@@ -167,10 +167,10 @@ function testScopeKeepsOnlyWhatTravels() {
     'plugin:linky': { spec: 'link:G:/work/linky', enabled: true },
     'plugin:ctx': { spec: 'ctx@1.0.0', enabled: true },
     'preset:.agent-presets/x/preset.yml': 'id: x\n',
-    'skill:skills/a/SKILL.md': '# a\n',
+    'skills/a/SKILL.md': '# a\n',
   };
   const kept = scope.filter(relay, { config: false, plugins: true, instructions: true, skills: true });
-  assert.deepEqual(Object.keys(kept.facts).sort(), ['plugin:ctx', 'skill:skills/a/SKILL.md'], '关掉的组与本机路径都不落地');
+  assert.deepEqual(Object.keys(kept.facts).sort(), ['plugin:ctx', 'skills/a/SKILL.md'], '关掉的组与本机路径都不落地');
   assert.deepEqual(
     kept.dropped.map((row) => row.key).sort(),
     ['config:a', 'plugin:linky', 'preset:.agent-presets/x/preset.yml'],
@@ -214,7 +214,7 @@ function testPlanSettlesPluginVersions() {
 async function testCaptureHonoursInclude() {
   const box = machine({});
   const doc = await state.capture(box.ctx, box.where, { config: false, plugins: false, instructions: true, skills: false });
-  assert.deepEqual(Object.keys(doc.facts), ['instruction:AGENTS.md']);
+  assert.deepEqual(Object.keys(doc.facts), ['AGENTS.md']);
 }
 
 async function testCaptureWithoutServices() {
@@ -368,8 +368,8 @@ async function testMaterializePlugin() {
 
 async function testMaterializeFiles() {
   const box = machine({});
-  const result = await materialize.materialize(box.ctx, box.where, { 'skill:skills/new/SKILL.md': '# new\n' });
-  assert.deepEqual(result.applied, [{ key: 'skill:skills/new/SKILL.md' }]);
+  const result = await materialize.materialize(box.ctx, box.where, { 'skills/new/SKILL.md': '# new\n' });
+  assert.deepEqual(result.applied, [{ key: 'skills/new/SKILL.md' }]);
   assert.equal(fs.readFileSync(path.join(box.home, 'skills/new/SKILL.md'), 'utf8'), '# new\n');
 }
 
@@ -379,7 +379,7 @@ async function testPathEscape() {
   assert.equal(result.failed.length, 1);
   assert.match(result.failed[0].error, /越界/);
   assert.equal(fs.existsSync(path.join(box.root, 'escape.md')), false);
-  assert.equal(files.isFileKey('skill:skills/a.md'), true);
+  assert.equal(files.isFileKey('skills/a.md'), true);
   assert.equal(files.isFileKey('config:x'), false);
 }
 
@@ -395,7 +395,7 @@ async function testFileGroupBudget() {
   const chunk = 'x'.repeat(files.MAX_BYTES - 1024);
   for (let index = 0; index < 9; index += 1) write(box.home, 'skills/bulk-' + index + '/SKILL.md', chunk);
   const doc = await state.capture(box.ctx, box.where, { ...ALL, instructions: false });
-  const captured = Object.keys(doc.facts).filter((key) => key.indexOf('skill:skills/bulk-') === 0).length;
+  const captured = Object.keys(doc.facts).filter((key) => key.indexOf('skills/bulk-') === 0).length;
   assert.equal(captured, 8, '八份装满总量上限，第九份不再读');
   assert.ok(doc.skipped.some((row) => row.indexOf('总量上限') !== -1), '被挡住的原因要说出来');
 }
@@ -404,7 +404,7 @@ async function testHugeFileIsSkipped() {
   const box = machine({});
   write(box.home, 'skills/big/SKILL.md', 'x'.repeat(files.MAX_BYTES + 1));
   const doc = await state.capture(box.ctx, box.where, ALL);
-  assert.equal(Object.hasOwn(doc.facts, 'skill:skills/big/SKILL.md'), false);
+  assert.equal(Object.hasOwn(doc.facts, 'skills/big/SKILL.md'), false);
   assert.ok(doc.skipped.some((row) => row.indexOf('超过 1 MiB') !== -1));
 }
 
@@ -678,6 +678,52 @@ async function testAutoBootPublishesWhatWasAlreadyChanged() {
   assert.equal(offline.snapshot().pending, true, '中转站不可达时这笔账还留着');
 }
 
+/** An entry the settings keep at home is neither read nor compared. */
+async function testExcludedEntryStaysHome() {
+  const exclude = { config: ['agent-default-model'] };
+  const box = machine({
+    rows: [
+      { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: { model: 'a' } },
+      { id: 'permission', name: '@deepseek-ai/dsh-permission', config: { preset: 'x' } },
+    ],
+  });
+
+  const doc = await state.capture(box.ctx, box.where, ALL, exclude);
+  assert.equal(Object.hasOwn(doc.facts, 'config:agent-default-model'), false, '这一条不读进来');
+  assert.equal(Object.hasOwn(doc.facts, 'config:permission'), true, '其余照旧');
+  assert.deepEqual(doc.entries.map((row) => row.id), ['agent-default-model', 'permission'], '页面仍然列得出来');
+
+  const kept = scope.filter(
+    { 'config:agent-default-model': { config: { model: 'a' } }, 'config:permission': { config: {} } },
+    ALL,
+    exclude
+  );
+  assert.deepEqual(Object.keys(kept.facts), ['config:permission']);
+  assert.deepEqual(kept.dropped, [{ key: 'config:agent-default-model', why: '按设置不同步这一条' }]);
+
+  assert.deepEqual(settingsLib.DEFAULTS.exclude.config, ['agent-default-model'], '默认就把默认模型留在家');
+  assert.deepEqual(scope.filter({ 'config:agent-default-model': {} }, ALL, {}).facts, { 'config:agent-default-model': {} }, '没列就不动');
+}
+
+/** A snapshot written before the key became a path still lands, and keeps its guards. */
+function testLegacyFileKeysMigrate() {
+  const doc = state.parse({
+    format: state.FORMAT,
+    facts: { 'instruction:AGENTS.md': 'a', 'skill:skills/x/SKILL.md': 'b', 'skill:../escape.md': 'c', 'config:a': {} },
+  });
+  assert.deepEqual(
+    doc.facts,
+    { 'AGENTS.md': 'a', 'skills/x/SKILL.md': 'b', 'skill:../escape.md': 'c', 'config:a': {} },
+    '只有真的路径才改写，写不成的那种保持原样交给路径守卫'
+  );
+  assert.equal(scope.kindOf('AGENTS.md'), 'instruction');
+  assert.equal(scope.kindOf('skills/x/SKILL.md'), 'skill');
+  assert.equal(scope.kindOf('config:a'), 'config');
+  assert.equal(files.isFileKey('AGENTS.md'), true);
+  assert.equal(files.isFileKey('skills/x/SKILL.md'), true);
+  assert.equal(files.relOf('instruction:AGENTS.md'), 'AGENTS.md', '旧键仍能落成同一个路径');
+}
+
 const tests = [
   testCaptureConfig,
   testCaptureMarketIndexes,
@@ -708,6 +754,8 @@ const tests = [
   testAutoFingerprint,
   testAutoLoop,
   testAutoBootPublishesWhatWasAlreadyChanged,
+  testExcludedEntryStaysHome,
+  testLegacyFileKeysMigrate,
 ];
 
 run(tests);

@@ -165,13 +165,13 @@ async function testDesktopToWeb() {
     const pulled = await port.pull(web.ctx, web.where, settings, {});
 
     assert.deepEqual(pulled.wrote.sort(), [
+      'AGENTS.md',
       'config:agent-default-model',
       'config:permission',
       'config:plugin-market',
-      'instruction:AGENTS.md',
       'plugin:dsh-context',
       'plugin:dsh-purge-community',
-      'skill:skills/demo/SKILL.md',
+      'skills/demo/SKILL.md',
     ]);
     assert.deepEqual(
       pulled.skipped.map((row) => ({ key: row.key, reason: row.reason })),

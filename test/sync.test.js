@@ -107,10 +107,10 @@ async function testPushThenPull() {
     assert.equal(dav.store.has('/dav/qtrans/state.json'), true);
     const stored = JSON.parse(dav.store.get('/dav/qtrans/state.json'));
     assert.deepEqual(Object.keys(stored.facts).sort(), [
+      'AGENTS.md',
       'config:agent-default-model',
-      'instruction:AGENTS.md',
       'plugin:dsh-context',
-      'skill:skills/demo/SKILL.md',
+      'skills/demo/SKILL.md',
     ]);
     assert.equal(pushed.facts, 4);
 
@@ -120,9 +120,9 @@ async function testPushThenPull() {
 
     assert.deepEqual(pulled.wrote.sort(), [
       'config:agent-default-model',
-      'instruction:AGENTS.md',
+      'AGENTS.md',
       'plugin:dsh-context',
-      'skill:skills/demo/SKILL.md',
+      'skills/demo/SKILL.md',
     ].sort());
     assert.deepEqual(b.rows[0].config, { provider: 'ccats', model: 'deepseek-v4-pro' }, '配置由本机 configEditor 落盘');
     assert.deepEqual(b.calls.installs.map((call) => call.spec), ['dsh-context@0.90.1'], '装的是记录里的确切版本');
@@ -158,11 +158,11 @@ async function testConflictIsHeldOnPull() {
     await port.push(a.ctx, a.where, settings, { force: true });
 
     const held = await port.pull(b.ctx, b.where, settings, {});
-    assert.deepEqual(held.pending.map((row) => row.key), ['instruction:AGENTS.md'], '挂起而不是整次停下');
+    assert.deepEqual(held.pending.map((row) => row.key), ['AGENTS.md'], '挂起而不是整次停下');
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n', '本机那份留着');
 
     const forced = await port.pull(b.ctx, b.where, settings, { force: true });
-    assert.deepEqual(forced.wrote, ['instruction:AGENTS.md']);
+    assert.deepEqual(forced.wrote, ['AGENTS.md']);
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from A again\n');
   } finally {
     await dav.close();
@@ -187,7 +187,7 @@ async function testHeldConflictDoesNotStopPush() {
     write(b.home, 'AGENTS.md', '# from B\n');
 
     const pushed = await port.push(b.ctx, b.where, settings, {});
-    assert.deepEqual(pushed.pending.map((row) => row.key), ['instruction:AGENTS.md'], '两边都改过的一条挂起，不挡上传');
+    assert.deepEqual(pushed.pending.map((row) => row.key), ['AGENTS.md'], '两边都改过的一条挂起，不挡上传');
     assert.match(dav.store.get('/dav/qtrans/state.json'), /# from A/, '中转站那条原样留着');
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n', '本机那份也没被改');
 
@@ -328,7 +328,7 @@ async function testPushWritesArchive() {
     assert.match(pushed.archive, /^\d{8}T\d{9}Z__[^_]+__desktop__push\.json$/, '档名：时间__设备__profile__种类');
     const file = '/dav/qtrans/archive/' + pushed.archive;
     assert.equal(dav.store.has(file), true, '每次上传都留一份');
-    assert.equal(JSON.parse(dav.store.get(file)).facts['instruction:AGENTS.md'], '# archived\n', '档里就是这次上传的事实');
+    assert.equal(JSON.parse(dav.store.get(file)).facts['AGENTS.md'], '# archived\n', '档里就是这次上传的事实');
 
     const listed = await port.archives(settings);
     assert.equal(listed.rows.length, 1);
@@ -359,7 +359,7 @@ async function testArchivePruneKeepsTheQuota() {
     assert.deepEqual(listed.rows.map((row) => row.name), [made[3], made[2]], '每个档位只留最新的两份');
     assert.equal(dav.store.has('/dav/qtrans/archive/' + made[0]), false, '最老的两份被删掉');
     assert.equal(dav.store.has('/dav/qtrans/archive/' + made[1]), false);
-    assert.equal(JSON.parse(dav.store.get('/dav/qtrans/archive/' + made[3])).facts['instruction:AGENTS.md'], '# round 3\n');
+    assert.equal(JSON.parse(dav.store.get('/dav/qtrans/archive/' + made[3])).facts['AGENTS.md'], '# round 3\n');
   } finally {
     await dav.close();
   }
@@ -410,12 +410,12 @@ async function testRestoreArchive() {
     assert.equal(back.restored, true);
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# v1\n', '文件回到档里那一版');
     assert.deepEqual(b.rows[0].config, { model: 'v1' }, '配置整条换成档里的值');
-    assert.deepEqual(back.removed, ['skill:skills/b-only/SKILL.md'], '档里没有的文件被删掉');
+    assert.deepEqual(back.removed, ['skills/b-only/SKILL.md'], '档里没有的文件被删掉');
     assert.deepEqual(back.kept, ['config:b-only'], '配置事实删不掉，留着并报出来');
 
     assert.match(back.safety, /__pre-restore\.json$/, '恢复前先留一份');
     assert.equal(dav.store.has('/dav/qtrans/archive/' + back.safety), true, '恢复错了还能回来');
-    assert.equal(JSON.parse(dav.store.get('/dav/qtrans/archive/' + back.safety)).facts['instruction:AGENTS.md'], '# v2\n');
+    assert.equal(JSON.parse(dav.store.get('/dav/qtrans/archive/' + back.safety)).facts['AGENTS.md'], '# v2\n');
 
     const status = await port.status(b.ctx, b.where, settings);
     assert.equal(status.diff.counts.conflict, 0, '基准跟着换成该档，恢复本身不算冲突');
@@ -472,7 +472,7 @@ async function testFailedFactNeverReachesTheBaseline() {
       originProfile: 'desktop',
       skipped: [],
       facts: {
-        'instruction:AGENTS.md': '# relay\n',
+        'AGENTS.md': '# relay\n',
         'preset:.agent-presets/x/preset.yml': 'id: x\n',
         'skill:../escape.md': 'precious',
       },
@@ -481,7 +481,7 @@ async function testFailedFactNeverReachesTheBaseline() {
     const b = machine('b', {});
     const pulled = await port.pull(b.ctx, b.where, settings, {});
     assert.deepEqual(pulled.failed.map((row) => row.key), ['skill:../escape.md'], '写不下去的事实报出来');
-    assert.deepEqual(pulled.wrote, ['instruction:AGENTS.md'], '能写的照样写成');
+    assert.deepEqual(pulled.wrote, ['AGENTS.md'], '能写的照样写成');
     assert.equal(fs.existsSync(path.join(b.root, 'escape.md')), false, '越界路径没有被写到 home 外面');
 
     const base = JSON.parse(fs.readFileSync(path.join(b.where.stateDir, 'base.json'), 'utf8'));
@@ -612,8 +612,8 @@ async function testPullKeepsLocalChanges() {
     await port.push(a.ctx, a.where, settings, {});
 
     const pulled = await port.pull(b.ctx, b.where, settings, {});
-    assert.deepEqual(pulled.wrote, ['skill:skills/demo/SKILL.md'], '中转站动过的那条照常落地');
-    assert.deepEqual(pulled.unsent.map((row) => row.key), ['instruction:AGENTS.md'], '本机那条报出来，不是拦下来');
+    assert.deepEqual(pulled.wrote, ['skills/demo/SKILL.md'], '中转站动过的那条照常落地');
+    assert.deepEqual(pulled.unsent.map((row) => row.key), ['AGENTS.md'], '本机那条报出来，不是拦下来');
     assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n', '本机的改动原样留着');
 
     const status = await port.status(b.ctx, b.where, settings);
@@ -627,10 +627,48 @@ async function testPullKeepsLocalChanges() {
   }
 }
 
+/**
+ * An entry the settings keep at home does not travel — and a push from that
+ * machine does not erase the relay's copy for the machine that still wants it.
+ */
+async function testExcludedEntryDoesNotTravel() {
+  const dav = await startDav();
+  try {
+    const held = Object.assign({}, settingsOf(dav.url), { exclude: { config: ['agent-default-model'] } });
+    const a = machine('a', { rows: [{ ...ENTRY, config: { provider: 'ccats', model: 'a' } }] });
+    const pushed = await port.push(a.ctx, a.where, held, {});
+    assert.equal(pushed.facts, 0, '这一条不上传');
+    assert.deepEqual(Object.keys(JSON.parse(dav.store.get('/dav/qtrans/state.json')).facts), []);
+
+    // B shares it, so its value lands on the relay.
+    const open = settingsOf(dav.url);
+    const b = machine('b', { rows: [{ ...ENTRY, config: { provider: 'ccats', model: 'b' } }] });
+    await port.push(b.ctx, b.where, open, {});
+    const relay = () => JSON.parse(dav.store.get('/dav/qtrans/state.json')).facts['config:agent-default-model'];
+    assert.equal(relay().config.model, 'b');
+
+    // A pushes again: keeping this one to itself must not delete it for B.
+    await port.push(a.ctx, a.where, held, {});
+    assert.equal(relay().config.model, 'b', '不分享不等于替别人删掉');
+
+    const status = await port.status(a.ctx, a.where, held, {});
+    assert.deepEqual(status.diff.counts, { same: 0, push: 0, pull: 0, conflict: 0 }, '不比较就不报差异');
+    assert.deepEqual(a.rows[0].config, { provider: 'ccats', model: 'a' }, '本机这份没被动过');
+    assert.deepEqual(status.local.entries.map((row) => row.id), ['agent-default-model'], '页面仍列得出它');
+
+    // A pull leaves it alone too, and does not record the relay's value.
+    await port.pull(a.ctx, a.where, held, {});
+    assert.deepEqual(a.rows[0].config, { provider: 'ccats', model: 'a' });
+  } finally {
+    await dav.close();
+  }
+}
+
 const tests = [
   testPushThenPull,
   testConflictIsHeldOnPull,
   testPullKeepsLocalChanges,
+  testExcludedEntryDoesNotTravel,
   testHeldConflictDoesNotStopPush,
   testVersionSettlesAPluginDisagreement,
   testDeclinedFactStaysOut,

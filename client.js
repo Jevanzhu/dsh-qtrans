@@ -60,6 +60,8 @@ window.__ModuleLoader__.load({
         autoRetryMax: "重试上限（秒）",
         autoScope: "「改动」指整个 DSH：配置条目、插件、AGENTS.md 与 skills/。qtrans 自己的文件不算，否则它会自己触发自己。",
         include: "同步范围",
+        excludeLabel: "不同步的配置条目",
+        excludeHint: "取消勾选的条目只留在这台机器上：不上传、不比较，中转站那份也不动",
         incConfig: "配置",
         incConfigHint: "模型、API 提供方、插件市场索引源",
         incPlugins: "插件",
@@ -163,6 +165,8 @@ window.__ModuleLoader__.load({
         autoRetryMax: "Retry ceiling (s)",
         autoScope: "A change means anything in DSH: config entries, plugins, AGENTS.md and skills/. qtrans's own files are left out, or it would trigger itself.",
         include: "What travels",
+        excludeLabel: "Config entries that stay here",
+        excludeHint: "An unticked entry stays on this machine: not uploaded, not compared, and the relay's copy is left alone",
         incConfig: "Configuration",
         incConfigHint: "Models, providers, plugin index sources",
         incPlugins: "Plugins",
@@ -518,18 +522,23 @@ window.__ModuleLoader__.load({
         const include = (settings && settings.include) || {};
         const keep = (settings && settings.keep) || {};
         const auto = Object.assign({}, AUTO_DEFAULTS, (settings && settings.auto) || {});
+        const exclude = Object.assign({ config: [] }, (settings && settings.exclude) || {});
 
         const patch = (next) => setSettings({ ...settings, ...next });
         const patchWebdav = (part) => patch({ webdav: { ...webdav, ...part } });
         const patchInclude = (key, value) => patch({ include: { ...include, [key]: value } });
         const patchKeep = (part) => patch({ keep: { ...keep, ...part } });
         const patchAuto = (part) => patch({ auto: { ...auto, ...part } });
+        const patchExclude = (id, travels) => {
+          const listed = exclude.config || [];
+          patch({ exclude: { ...exclude, config: travels ? listed.filter((value) => value !== id) : listed.concat([id]) } });
+        };
 
         const persist = async () => {
           const data = await callJson("/api/qtrans/settings", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ webdav, include, keep, auto }),
+            body: JSON.stringify({ webdav, include, keep, auto, exclude }),
           });
           setSettings(data.settings);
           return data.settings;
@@ -795,6 +804,14 @@ window.__ModuleLoader__.load({
         const counts = (status && status.diff && status.diff.counts) || {};
         const rows = (status && status.diff && status.diff.rows) || [];
         const local = (status && status.local) || {};
+        // One switch per entry that carries something on this machine, plus any
+        // entry the settings keep at home that this machine no longer reports —
+        // otherwise an exclusion set on another machine could never be undone.
+        const held = exclude.config || [];
+        const entryRows = (local.entries || []).concat(
+          held.filter((id) => !(local.entries || []).some((row) => row.id === id)).map((id) => ({ id, name: id }))
+        );
+        const travels = (id) => held.indexOf(id) < 0;
         const remote = status && status.remote;
         const hasDiff = Boolean(status && status.diff);
         const label = { push: "actPush", pull: "actPull", conflict: "actConflict" };
@@ -941,6 +958,30 @@ window.__ModuleLoader__.load({
               toggle("instructions", "incInstructions", null),
               toggle("skills", "incSkills", null)
             ),
+            entryRows.length > 0
+              ? h(
+                  "div",
+                  null,
+                  h("div", { className: "qtr-label" }, t("excludeLabel")),
+                  h(
+                    "div",
+                    { className: "qtr-chips" },
+                    entryRows.map((row) =>
+                      h(
+                        "label",
+                        { key: row.id, className: "qtr-chip", "data-on": travels(row.id) ? "on" : undefined, title: row.id },
+                        h("input", {
+                          type: "checkbox",
+                          checked: travels(row.id),
+                          onChange: (event) => patchExclude(row.id, event.target.checked),
+                        }),
+                        h("span", null, row.name || row.id)
+                      )
+                    )
+                  ),
+                  h("div", { className: "qtr-hint" }, t("excludeHint"))
+                )
+              : null,
             h(
               "div",
               { className: "qtr-keep" },
