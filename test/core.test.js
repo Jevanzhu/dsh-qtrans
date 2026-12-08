@@ -701,7 +701,11 @@ async function testExcludedEntryStaysHome() {
   assert.deepEqual(Object.keys(kept.facts), ['config:permission']);
   assert.deepEqual(kept.dropped, [{ key: 'config:agent-default-model', why: '按设置不同步这一条' }]);
 
-  assert.deepEqual(settingsLib.DEFAULTS.exclude.config, ['agent-default-model'], '默认就把默认模型留在家');
+  assert.deepEqual(
+    settingsLib.DEFAULTS.exclude.config,
+    ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'llm-deepseek'],
+    '默认把三类"只属于这台机器"的条目留在家'
+  );
   assert.deepEqual(scope.filter({ 'config:agent-default-model': {} }, ALL, {}).facts, { 'config:agent-default-model': {} }, '没列就不动');
 }
 

@@ -125,7 +125,7 @@ async function testSettingsRoundTrip() {
 
   // Facts this machine keeps to itself are a setting, and the page is where they
   // are named: the list round-trips and lands in settings.json.
-  assert.deepEqual(after.settings.exclude.config, ['agent-default-model'], '默认把默认模型留在家');
+  assert.deepEqual(after.settings.exclude.config, ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'llm-deepseek'], '默认名单从设置里读得出来');
   const keptHome = await json(await call(target, '/settings', settingsBody({ exclude: { config: ['permission'] } })));
   assert.deepEqual(keptHome.settings.exclude.config, ['permission'], '页面改的列表回来了');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(store, 'settings.json'), 'utf8')).exclude.config, ['permission'], '落在本机设置里');
