@@ -38,8 +38,9 @@ window.__ModuleLoader__.load({
         "agent-preset-registry": "预设注册表",
         "ui-settings-general": "界面状态",
         "ui-settings-account": "账号页状态",
-        "plugin-market": "插件市场",
-        "plugin-manager": "插件安装",
+        "plugin-market": "插件",
+        "plugin-manager": "插件",
+        "dsh-context": "插件",
         permission: "权限",
         approval: "审批",
         sandbox: "沙箱",
@@ -56,7 +57,6 @@ window.__ModuleLoader__.load({
         "ptc-runtime": "PTC 运行时",
         settings: "设置",
         locale: "界面语言",
-        "ui-theme": "主题",
         shortcuts: "快捷键",
         "auto-review": "自动检查",
         "plan-mode": "计划模式",
@@ -70,8 +70,9 @@ window.__ModuleLoader__.load({
         "agent-preset-registry": "Preset registry",
         "ui-settings-general": "Interface state",
         "ui-settings-account": "Account page state",
-        "plugin-market": "Plugin market",
-        "plugin-manager": "Plugin installs",
+        "plugin-market": "Plugins",
+        "plugin-manager": "Plugins",
+        "dsh-context": "Plugins",
         permission: "Permissions",
         approval: "Approvals",
         sandbox: "Sandbox",
@@ -88,7 +89,6 @@ window.__ModuleLoader__.load({
         "ptc-runtime": "PTC runtime",
         settings: "Settings",
         locale: "Language",
-        "ui-theme": "Theme",
         shortcuts: "Shortcuts",
         "auto-review": "Auto review",
         "plan-mode": "Plan mode",
@@ -410,9 +410,9 @@ window.__ModuleLoader__.load({
 
 .qtr-chips{display:flex;flex-wrap:wrap;gap:6px}
 .qtr-chip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);font-size:12px;color:var(--dsw-alias-label-tertiary);cursor:pointer;user-select:none}
-.qtr-chip input{appearance:none;-webkit-appearance:none;flex:none;width:11px;height:11px;margin:0;border-radius:3px;background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;cursor:pointer}
-.qtr-chip input:checked{background:var(--dsw-alias-state-business-primary);box-shadow:none}
-.qtr-chip[data-on="on"]{background:var(--dsw-alias-button-ghost-active-fill);color:var(--dsw-alias-label-primary)}
+.qtr-chip input{appearance:none;-webkit-appearance:none;flex:none;width:14px;height:14px;margin:0;border-radius:4px;background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;cursor:pointer}
+.qtr-chip input:checked{background-color:var(--dsw-alias-state-business-primary);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-size:11px 11px;background-position:center;background-repeat:no-repeat;box-shadow:none}
+.qtr-chip input:checked+span{color:var(--dsw-alias-label-primary)}
 .qtr-chip input:focus-visible,.qtr-pick input:focus-visible,.qtr-check input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 @media(hover:hover){.qtr-chip:hover{color:var(--dsw-alias-label-secondary)}}
 
@@ -638,9 +638,15 @@ window.__ModuleLoader__.load({
         const patchInclude = (key, value) => patch({ include: { ...include, [key]: value } });
         const patchKeep = (part) => patch({ keep: { ...keep, ...part } });
         const patchAuto = (part) => patch({ auto: { ...auto, ...part } });
-        const patchExclude = (id, travels) => {
-          const listed = Array.isArray(exclude.config) ? exclude.config : DEFAULT_HELD;
-          patch({ exclude: { ...exclude, config: travels ? listed.filter((value) => value !== id) : listed.concat([id]) } });
+        // One click moves a whole word: the ids that share a label answer the same
+        // question, so they cannot be half in and half out.
+        const patchTravel = (ids, travels) => {
+          let listed = Array.isArray(exclude.config) ? exclude.config.slice() : DEFAULT_HELD.slice();
+          for (const id of ids) {
+            if (travels) listed = listed.filter((value) => value !== id);
+            else if (listed.indexOf(id) < 0) listed = listed.concat([id]);
+          }
+          patch({ exclude: { ...exclude, config: listed } });
         };
 
         const persist = async () => {
@@ -856,7 +862,7 @@ window.__ModuleLoader__.load({
         const toggle = (key, labelKey, hintKey) =>
           h(
             "label",
-            { className: "qtr-chip", "data-on": include[key] ? "on" : undefined, title: hintKey ? t(hintKey) : undefined },
+            { className: "qtr-chip", title: hintKey ? t(hintKey) : undefined },
             h("input", {
               type: "checkbox",
               checked: Boolean(include[key]),
@@ -924,6 +930,13 @@ window.__ModuleLoader__.load({
           .filter((id) => DEFAULT_HELD.indexOf(id) < 0 && !listed.some((row) => row.id === id))
           .map((id) => ({ id }));
         const entryRows = listed.concat(extras);
+        const groups = [];
+        for (const row of entryRows) {
+          const word = entryLabel(row.id, lang);
+          const found = groups.find((group) => group.label === word);
+          if (found) found.ids.push(row.id);
+          else groups.push({ label: word, ids: [row.id] });
+        }
         const travels = (id) => held.indexOf(id) < 0;
         const remote = status && status.remote;
         const hasDiff = Boolean(status && status.diff);
@@ -1079,18 +1092,19 @@ window.__ModuleLoader__.load({
                   h(
                     "div",
                     { className: "qtr-chips" },
-                    entryRows.map((row) =>
-                      h(
+                    groups.map((group) => {
+                      const on = group.ids.every(travels);
+                      return h(
                         "label",
-                        { key: row.id, className: "qtr-chip", "data-on": travels(row.id) ? "on" : undefined, title: row.id },
+                        { key: group.ids[0], className: "qtr-chip", title: group.ids.join(" · ") },
                         h("input", {
                           type: "checkbox",
-                          checked: travels(row.id),
-                          onChange: (event) => patchExclude(row.id, event.target.checked),
+                          checked: on,
+                          onChange: (event) => patchTravel(group.ids, event.target.checked),
                         }),
-                        h("span", null, entryLabel(row.id, lang))
-                      )
-                    )
+                        h("span", null, group.label)
+                      );
+                    })
                   ),
                   h("div", { className: "qtr-hint" }, t("excludeHint"))
                 )

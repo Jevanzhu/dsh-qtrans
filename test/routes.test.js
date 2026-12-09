@@ -376,6 +376,8 @@ async function testClientRegistersItsSeats() {
           { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model' },
           { id: 'permission', name: '@deepseek-ai/dsh-permission' },
           { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai' },
+          { id: 'ui-theme', name: '@deepseek-ai/dsh-ui-theme' },
+          { id: 'ui-chat', name: '@deepseek-ai/dsh-ui-chat' },
         ],
       },
       remote: { createdAt: '2026-12-07T12:00:00.000Z', facts: 3, originProfile: 'web', platform: 'win32', dsh: '1.0.0' },
@@ -425,9 +427,13 @@ async function testClientRegistersItsSeats() {
     '自动保存区自带保存按钮'
   );
 
-  // Only an entry that stays home has a switch: ticked means it travels, and an
-  // entry that simply travels is not offered a choice it has already made.
-  const chip = (id) => collect(tree, (node) => node.props.className === 'qtr-chip' && node.props.title === id)[0];
+  // One switch per word: several ids can answer the same question, and an entry
+  // that stays home for good is not offered a choice at all.
+  const chip = (id) =>
+    collect(
+      tree,
+      (node) => node.props.className === 'qtr-chip' && typeof node.props.title === 'string' && node.props.title.split(' · ').indexOf(id) >= 0
+    )[0];
   const box = (node) => collect(node, (candidate) => candidate.props.type === 'checkbox')[0];
   assert.ok(chip('llm-pi-ai'), '跟着走的条目在列');
   assert.equal(box(chip('llm-pi-ai')).props.checked, true, '勾着就是在同步');
@@ -436,6 +442,12 @@ async function testClientRegistersItsSeats() {
   for (const id of settingsLib.DEFAULTS.exclude.config) {
     assert.equal(chip(id), undefined, id + ' 确定留在家，不占一行');
   }
+  const uiChips = collect(
+    tree,
+    (node) => node.props.className === 'qtr-chip' && typeof node.props.title === 'string' && node.props.title.split(' · ').some((id) => id.indexOf('ui-') === 0)
+  );
+  assert.equal(uiChips.length, 1, '同一个词只出一个开关');
+  assert.deepEqual(uiChips[0].props.title.split(' · ').sort(), ['ui-chat', 'ui-theme'], '组里带着所有同类条目');
   assert.equal(collect(tree, (node) => node.props.className === 'qtr-label' && node.children[0] === 'excludeLabel').length, 1, '这一组有名字');
 
   // Setup folds away once it is filled in: one summary line plus an Edit button.
