@@ -506,6 +506,28 @@ function testLegacySettingsMigrate() {
   );
 }
 
+/** A saved list of defaults grows once, and a removal after that stays removed. */
+function testDefaultExclusionsGrowOnce() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-exclude-upgrade-'));
+  write(root, 'settings.json', JSON.stringify({ exclude: { config: ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'llm-deepseek'] } }));
+
+  const upgraded = settingsLib.read(root);
+  assert.deepEqual(upgraded.exclude.config, settingsLib.DEFAULTS.exclude.config, '升级时补齐新的默认条目');
+  assert.deepEqual(upgraded.upgraded, ['exclude-defaults@5'], '记账本，只补一次');
+
+  settingsLib.write(root, { exclude: { config: ['agent-default-model'] } });
+  assert.deepEqual(settingsLib.read(root).exclude.config, ['agent-default-model'], '删掉的条目不因为读一遍又回来');
+
+  const handwritten = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-exclude-hand-'));
+  write(handwritten, 'settings.json', JSON.stringify({ exclude: { config: ['permission'] } }));
+  assert.deepEqual(settingsLib.read(handwritten).exclude.config, ['permission'], '手写的名单不按默认补齐');
+
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-exclude-fresh-'));
+  write(fresh, 'settings.json', JSON.stringify({ webdav: { url: 'https://dav.example' } }));
+  assert.equal(settingsLib.read(fresh).upgraded, undefined, '没保存过名单就不写账本');
+  assert.deepEqual(settingsLib.effective({}, fresh).exclude.config, settingsLib.DEFAULTS.exclude.config, '默认名单照样生效');
+}
+
 async function testPluginToggleFailureSurfaces() {
   const box = machine({
     bundles: [{ name: 'same-one', installed: true, enabled: false, source: 'same-one@1.0.0' }],
@@ -745,8 +767,8 @@ async function testExcludedEntryStaysHome() {
 
   assert.deepEqual(
     settingsLib.DEFAULTS.exclude.config,
-    ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'llm-deepseek'],
-    '默认把三类"只属于这台机器"的条目留在家'
+    ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'agent-preset-registry', 'llm-deepseek'],
+    '默认把答"这台机器是什么"的条目留在家'
   );
   assert.deepEqual(scope.filter({ 'config:agent-default-model': {} }, ALL, {}).facts, { 'config:agent-default-model': {} }, '没列就不动');
 }
@@ -796,6 +818,7 @@ const tests = [
   testSettingsPasswordSources,
   testLegacyAdoptionRunsOnce,
   testLegacySettingsMigrate,
+  testDefaultExclusionsGrowOnce,
   testPluginToggleFailureSurfaces,
   testAutoLimits,
   testAutoFingerprint,
