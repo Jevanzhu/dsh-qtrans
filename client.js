@@ -127,6 +127,11 @@ window.__ModuleLoader__.load({
       return lang === "zh" ? group[1] : group[2];
     }
 
+    // The entries that stay home unless someone says otherwise. A page that reaches
+    // an older Host gets no `exclude` to mirror, so the list is restated here;
+    // test/routes.test.js keeps it equal to lib/settings.js.
+    const DEFAULT_HELD = ["agent-default-model", "ui-settings-account", "ui-settings-general", "llm-deepseek"];
+
     const DICT = {
       zh: {
         title: "DSH 跃迁",
@@ -626,7 +631,7 @@ window.__ModuleLoader__.load({
         const include = (settings && settings.include) || {};
         const keep = (settings && settings.keep) || {};
         const auto = Object.assign({}, AUTO_DEFAULTS, (settings && settings.auto) || {});
-        const exclude = Object.assign({ config: [] }, (settings && settings.exclude) || {});
+        const exclude = Object.assign({}, (settings && settings.exclude) || {});
 
         const patch = (next) => setSettings({ ...settings, ...next });
         const patchWebdav = (part) => patch({ webdav: { ...webdav, ...part } });
@@ -634,7 +639,7 @@ window.__ModuleLoader__.load({
         const patchKeep = (part) => patch({ keep: { ...keep, ...part } });
         const patchAuto = (part) => patch({ auto: { ...auto, ...part } });
         const patchExclude = (id, travels) => {
-          const listed = exclude.config || [];
+          const listed = Array.isArray(exclude.config) ? exclude.config : DEFAULT_HELD;
           patch({ exclude: { ...exclude, config: travels ? listed.filter((value) => value !== id) : listed.concat([id]) } });
         };
 
@@ -909,13 +914,13 @@ window.__ModuleLoader__.load({
         const rows = (status && status.diff && status.diff.rows) || [];
         const local = (status && status.local) || {};
         const lang = langOf();
-        // One switch per entry that carries something on this machine, plus any
-        // entry the settings keep at home that this machine no longer reports —
-        // otherwise an exclusion set on another machine could never be undone.
-        const held = exclude.config || [];
-        const entryRows = (local.entries || []).concat(
-          held.filter((id) => !(local.entries || []).some((row) => row.id === id)).map((id) => ({ id, name: id }))
-        );
+        // Only what stays home gets a switch. What travels is settled by the range
+        // above, so offering a switch for it would ask a question already answered —
+        // and an exclusion another machine set still shows up here, or it could never
+        // be taken back.
+        const held = Array.isArray(exclude.config) ? exclude.config : DEFAULT_HELD;
+        const listed = DEFAULT_HELD.concat(held.filter((id) => DEFAULT_HELD.indexOf(id) < 0));
+        const entryRows = listed.map((id) => ({ id }));
         const travels = (id) => held.indexOf(id) < 0;
         const remote = status && status.remote;
         const hasDiff = Boolean(status && status.diff);

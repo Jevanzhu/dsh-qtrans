@@ -363,7 +363,7 @@ async function testClientRegistersItsSeats() {
       webdav: { url: 'https://dav.example', prefix: 'qtrans', hasPassword: true },
       include: {},
       keep: { perSlot: 5, total: 30 },
-      exclude: { config: ['permission'] },
+      exclude: { config: ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'llm-deepseek', 'permission'] },
       auto: { enabled: false, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 30, timeoutSeconds: 120, retrySeconds: 30, retryMaxSeconds: 600 },
     },
     { profile: 'desktop', home: '/home/u/.dsh', version: '0.2.0' },
@@ -375,6 +375,7 @@ async function testClientRegistersItsSeats() {
         entries: [
           { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model' },
           { id: 'permission', name: '@deepseek-ai/dsh-permission' },
+          { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai' },
         ],
       },
       remote: { createdAt: '2026-12-07T12:00:00.000Z', facts: 3, originProfile: 'web', platform: 'win32', dsh: '1.0.0' },
@@ -424,13 +425,23 @@ async function testClientRegistersItsSeats() {
     '自动保存区自带保存按钮'
   );
 
-  // One switch per entry this machine carries: ticked means it travels.
+  // Only an entry that stays home has a switch: ticked means it travels, and an
+  // entry that simply travels is not offered a choice it has already made.
   const chip = (id) => collect(tree, (node) => node.props.className === 'qtr-chip' && node.props.title === id)[0];
   const box = (node) => collect(node, (candidate) => candidate.props.type === 'checkbox')[0];
-  assert.ok(chip('agent-default-model'), '每个带配置的条目一个开关');
-  assert.equal(box(chip('agent-default-model')).props.checked, true, '勾着就是在同步');
-  assert.ok(chip('permission'), '留在家里的那一条也在列');
+  assert.ok(chip('agent-default-model'), '默认留在家里的条目在列，可以勾回来');
+  assert.equal(box(chip('agent-default-model')).props.checked, false, '默认留在家里的条目默认不勾选');
+  assert.ok(chip('permission'), '被排除的那一条也在列');
   assert.equal(box(chip('permission')).props.checked, false, '取消勾选的跟着取消了');
+  assert.equal(chip('llm-pi-ai'), undefined, '跟随同步的条目不再占一行');
+  assert.deepEqual(
+    // Entry chips carry the id as their title; the range chips carry a tooltip.
+    collect(tree, (node) => node.props.className === 'qtr-chip' && typeof node.props.title === 'string' && node.props.title === node.props.title.toLowerCase())
+      .map((node) => node.props.title)
+      .slice(0, settingsLib.DEFAULTS.exclude.config.length),
+    settingsLib.DEFAULTS.exclude.config,
+    '页面自带的默认名单与 Host 逐条一致'
+  );
   assert.equal(collect(tree, (node) => node.props.className === 'qtr-label' && node.children[0] === 'excludeLabel').length, 1, '这一组有名字');
 
   // Setup folds away once it is filled in: one summary line plus an Edit button.
