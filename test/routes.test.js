@@ -429,19 +429,13 @@ async function testClientRegistersItsSeats() {
   // entry that simply travels is not offered a choice it has already made.
   const chip = (id) => collect(tree, (node) => node.props.className === 'qtr-chip' && node.props.title === id)[0];
   const box = (node) => collect(node, (candidate) => candidate.props.type === 'checkbox')[0];
-  assert.ok(chip('agent-default-model'), '默认留在家里的条目在列，可以勾回来');
-  assert.equal(box(chip('agent-default-model')).props.checked, false, '默认留在家里的条目默认不勾选');
-  assert.ok(chip('permission'), '被排除的那一条也在列');
-  assert.equal(box(chip('permission')).props.checked, false, '取消勾选的跟着取消了');
-  assert.equal(chip('llm-pi-ai'), undefined, '跟随同步的条目不再占一行');
-  assert.deepEqual(
-    // Entry chips carry the id as their title; the range chips carry a tooltip.
-    collect(tree, (node) => node.props.className === 'qtr-chip' && typeof node.props.title === 'string' && node.props.title === node.props.title.toLowerCase())
-      .map((node) => node.props.title)
-      .slice(0, settingsLib.DEFAULTS.exclude.config.length),
-    settingsLib.DEFAULTS.exclude.config,
-    '页面自带的默认名单与 Host 逐条一致'
-  );
+  assert.ok(chip('llm-pi-ai'), '跟着走的条目在列');
+  assert.equal(box(chip('llm-pi-ai')).props.checked, true, '勾着就是在同步');
+  assert.ok(chip('permission'), '被排除的条目仍出现，方便在这台机器上撤销');
+  assert.equal(box(chip('permission')).props.checked, false, '取消勾选的就是不同步');
+  for (const id of settingsLib.DEFAULTS.exclude.config) {
+    assert.equal(chip(id), undefined, id + ' 确定留在家，不占一行');
+  }
   assert.equal(collect(tree, (node) => node.props.className === 'qtr-label' && node.children[0] === 'excludeLabel').length, 1, '这一组有名字');
 
   // Setup folds away once it is filled in: one summary line plus an Edit button.

@@ -167,8 +167,8 @@ window.__ModuleLoader__.load({
         autoRetryMax: "重试上限（秒）",
         autoScope: "「改动」指整个 DSH：配置条目、插件、AGENTS.md 与 skills/。qtrans 自己的文件不算，否则它会自己触发自己。",
         include: "同步范围",
-        excludeLabel: "不同步的配置条目",
-        excludeHint: "取消勾选的条目只留在这台机器上：不上传、不比较，中转站那份也不动",
+        excludeLabel: "跟着走的配置条目",
+        excludeHint: "勾着的条目会上传、会比较；取消勾选就只留在这台机器上，中转站那份也不动",
         incConfig: "配置",
         incConfigHint: "模型、API 提供方、插件市场索引源",
         incPlugins: "插件",
@@ -273,8 +273,8 @@ window.__ModuleLoader__.load({
         autoRetryMax: "Retry ceiling (s)",
         autoScope: "A change means anything in DSH: config entries, plugins, AGENTS.md and skills/. qtrans's own files are left out, or it would trigger itself.",
         include: "What travels",
-        excludeLabel: "Config entries that stay here",
-        excludeHint: "An unticked entry stays on this machine: not uploaded, not compared, and the relay's copy is left alone",
+        excludeLabel: "Config entries that travel",
+        excludeHint: "A ticked entry is uploaded and compared; untick it and it stays on this machine, with the relay's copy left alone",
         incConfig: "Configuration",
         incConfigHint: "Models, providers, plugin index sources",
         incPlugins: "Plugins",
@@ -914,13 +914,16 @@ window.__ModuleLoader__.load({
         const rows = (status && status.diff && status.diff.rows) || [];
         const local = (status && status.local) || {};
         const lang = langOf();
-        // Only what stays home gets a switch. What travels is settled by the range
-        // above, so offering a switch for it would ask a question already answered —
-        // and an exclusion another machine set still shows up here, or it could never
-        // be taken back.
+        // A switch belongs to an entry that can travel: the four that stay home are
+        // settled, and listing them would crowd out the ones this machine might still
+        // choose to share. An exclusion another machine set still shows up here, or it
+        // could never be taken back.
         const held = Array.isArray(exclude.config) ? exclude.config : DEFAULT_HELD;
-        const listed = DEFAULT_HELD.concat(held.filter((id) => DEFAULT_HELD.indexOf(id) < 0));
-        const entryRows = listed.map((id) => ({ id }));
+        const listed = (local.entries || []).filter((row) => DEFAULT_HELD.indexOf(row.id) < 0);
+        const extras = held
+          .filter((id) => DEFAULT_HELD.indexOf(id) < 0 && !listed.some((row) => row.id === id))
+          .map((id) => ({ id }));
+        const entryRows = listed.concat(extras);
         const travels = (id) => held.indexOf(id) < 0;
         const remote = status && status.remote;
         const hasDiff = Boolean(status && status.diff);
