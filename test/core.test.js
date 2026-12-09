@@ -464,6 +464,48 @@ function testLegacyAdoptionRunsOnce() {
   assert.equal(fs.existsSync(legacy), true, '进程内只探测一次，不再反复动老目录');
 }
 
+/** A settings file from an older version is read as this one, and stops carrying the old shape. */
+function testLegacySettingsMigrate() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-legacy-settings-'));
+  fs.writeFileSync(
+    settingsLib.fileOf(root),
+    JSON.stringify({
+      webdav: { url: 'https://dav.example' },
+      scope: { profile: true, instructions: true, presets: false, skills: true },
+      include: { config: true, plugins: true, instructions: true, presets: false, skills: true },
+      installAfterPull: true,
+      keep: { perSlot: 3, total: 15 },
+    })
+  );
+
+  const read = settingsLib.read(root);
+  assert.equal(Object.hasOwn(read, 'scope'), false, 'scope 没有读者，迁掉');
+  assert.equal(Object.hasOwn(read, 'installAfterPull'), false, '拉取已就地落地，开关没有意义');
+  assert.equal(Object.hasOwn(read.include, 'presets'), false, 'presets 不再是同步组');
+  assert.deepEqual(read.exclude.config, ['agent-preset-registry'], 'presets 关掉 → 预设条目留在家');
+  assert.deepEqual(read.keep, { perSlot: 3, total: 15 }, '活着的值一个不动');
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsLib.fileOf(root), 'utf8')), read, '迁移写回文件，下次读到的就是新形状');
+
+  const follows = settingsLib.migrate({ include: { presets: true } });
+  assert.deepEqual(follows.include, {}, 'true 就是默认，不写进 exclude');
+  assert.equal(follows.exclude, undefined, '没有要留在家里的条目');
+
+  assert.deepEqual(
+    settingsLib.migrate({ scope: { presets: false } }).exclude.config,
+    ['agent-preset-registry'],
+    '旧 scope 里的同一个开关同样认'
+  );
+
+  assert.equal(settingsLib.migrate({ webdav: { url: 'x' }, growsLater: 1 }).growsLater, 1, '不认识的键不猜着删');
+
+  settingsLib.write(root, { include: { presets: false } });
+  assert.equal(
+    JSON.parse(fs.readFileSync(settingsLib.fileOf(root), 'utf8')).include.presets,
+    undefined,
+    '旧页面 POST 回来的旧键也不会被写回'
+  );
+}
+
 async function testPluginToggleFailureSurfaces() {
   const box = machine({
     bundles: [{ name: 'same-one', installed: true, enabled: false, source: 'same-one@1.0.0' }],
@@ -753,6 +795,7 @@ const tests = [
   testSettingsGuards,
   testSettingsPasswordSources,
   testLegacyAdoptionRunsOnce,
+  testLegacySettingsMigrate,
   testPluginToggleFailureSurfaces,
   testAutoLimits,
   testAutoFingerprint,

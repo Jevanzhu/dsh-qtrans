@@ -21,7 +21,7 @@ dsh plugin --profile web add github:Jevanzhu/dsh-qtrans
 | 全局指令 | `AGENTS.md` | 写文本 |
 | 技能 | `skills/<路径>` | 写文本 |
 
-密钥不进快照：配置里只有环境变量名。有些条目默认留在家（模型选择、两条引导状态、`llm-deepseek`）：不上传、不比较，中转站那份也不动；禁用了哪个条目不算事实。快照不分 profile：desktop 可以填进另一台机器的 web。本机表示不了的事实（条目不存在、改名、插件不可寻址）记下并跳过，不会反过来要求删掉中转站那条。
+配置条目除下面四条外都在范围内：内置、实验性与第三方插件的设置（含 `agent-preset-registry`），自定义提供商的 `providers` 与插件市场的 `indexes` 就在其中。四条默认留在家：`agent-default-model`、`ui-settings-account`、`ui-settings-general`、`llm-deepseek`——前三条答的是「这台装了什么、看过什么」，最后一条是本机禁用的路由，`disabled` 不成事实。密钥不进快照：配置里只有环境变量名。快照不分 profile：desktop 可以填进另一台机器的 web。本机表示不了的事实（条目不存在、改名、插件不可寻址）记下并跳过，不会反过来要求删掉中转站那条。
 
 文件事实按原文落地，中转站上的内容因此等同于可执行输入，拉取前先看清它来自哪台机器。`AGENTS.md` 是 DSH 自己读的全局指令；`.agent-presets/` 与 `prompt-inject.md` 不进快照。
 
