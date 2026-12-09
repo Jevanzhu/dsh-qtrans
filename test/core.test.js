@@ -512,11 +512,29 @@ function testDefaultExclusionsGrowOnce() {
   write(root, 'settings.json', JSON.stringify({ exclude: { config: ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'llm-deepseek'] } }));
 
   const upgraded = settingsLib.read(root);
-  assert.deepEqual(upgraded.exclude.config, settingsLib.DEFAULTS.exclude.config, '升级时补齐新的默认条目');
-  assert.deepEqual(upgraded.upgraded, ['exclude-defaults@5'], '记账本，只补一次');
+  assert.deepEqual(upgraded.exclude.config, settingsLib.DEFAULTS.exclude.config, '升级时补齐这一版新增的默认条目');
+  assert.deepEqual(upgraded.upgraded, settingsLib.DEFAULTS.exclude.config, '账本记下这次写入的完整名单');
 
   settingsLib.write(root, { exclude: { config: ['agent-default-model'] } });
   assert.deepEqual(settingsLib.read(root).exclude.config, ['agent-default-model'], '删掉的条目不因为读一遍又回来');
+
+  // 0.3.7 记的是版本号，不是名单：它等于当版默认，升级只补比它新的那一条。
+  const tagged = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-exclude-tag-'));
+  write(
+    tagged,
+    'settings.json',
+    JSON.stringify({
+      upgraded: ['exclude-defaults@5'],
+      exclude: { config: ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'agent-preset-registry', 'llm-deepseek'] },
+    })
+  );
+  const carried = settingsLib.read(tagged);
+  assert.deepEqual(carried.exclude.config, settingsLib.DEFAULTS.exclude.config, '从版本号账本升级，补齐到当前名单');
+  assert.equal(
+    carried.exclude.config.filter((id) => id === 'agent-preset-registry').length,
+    1,
+    '已有的条目不重复'
+  );
 
   const handwritten = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-exclude-hand-'));
   write(handwritten, 'settings.json', JSON.stringify({ exclude: { config: ['permission'] } }));
@@ -767,7 +785,14 @@ async function testExcludedEntryStaysHome() {
 
   assert.deepEqual(
     settingsLib.DEFAULTS.exclude.config,
-    ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'agent-preset-registry', 'llm-deepseek'],
+    [
+      'agent-default-model',
+      'ui-settings-account',
+      'ui-settings-general',
+      'session-log-deepseek',
+      'agent-preset-registry',
+      'llm-deepseek',
+    ],
     '默认把答"这台机器是什么"的条目留在家'
   );
   assert.deepEqual(scope.filter({ 'config:agent-default-model': {} }, ALL, {}).facts, { 'config:agent-default-model': {} }, '没列就不动');

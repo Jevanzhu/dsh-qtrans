@@ -127,7 +127,14 @@ async function testSettingsRoundTrip() {
   // are named: the list round-trips and lands in settings.json.
   assert.deepEqual(
     after.settings.exclude.config,
-    ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'agent-preset-registry', 'llm-deepseek'],
+    [
+      'agent-default-model',
+      'ui-settings-account',
+      'ui-settings-general',
+      'session-log-deepseek',
+      'agent-preset-registry',
+      'llm-deepseek',
+    ],
     '默认名单从设置里读得出来'
   );
   const keptHome = await json(await call(target, '/settings', settingsBody({ exclude: { config: ['permission'] } })));
@@ -383,6 +390,7 @@ async function testClientRegistersItsSeats() {
           { id: 'ui-theme', name: '@deepseek-ai/dsh-ui-theme' },
           { id: 'ui-chat', name: '@deepseek-ai/dsh-ui-chat' },
           { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry' },
+          { id: 'session-log-deepseek', name: '@deepseek-ai/dsh-session-log-deepseek' },
         ],
       },
       remote: { createdAt: '2026-12-07T12:00:00.000Z', facts: 3, originProfile: 'web', platform: 'win32', dsh: '1.0.0' },
