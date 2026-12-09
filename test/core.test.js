@@ -506,6 +506,30 @@ function testLegacySettingsMigrate() {
   );
 }
 
+/** A bundle this profile did not ship configures itself; its rows are not DSH facts. */
+async function testThirdPartyEntryStaysHome() {
+  const box = machine({
+    rows: [
+      { id: 'dsh-context', name: 'dsh-context', config: { defaultOverviewRange: 'today' } },
+      { id: 'plugin-market', name: '@deepseek-ai/dsh-plugin-market', config: { indexes: ['https://example.test/index.json'] } },
+      { id: 'grouped', name: 'cordis:group', config: { note: 'structural rows count as shipped' } },
+    ],
+  });
+
+  const doc = await state.capture(box.ctx, box.where, ALL);
+  assert.equal(Object.hasOwn(doc.facts, 'config:dsh-context'), false, '第三方插件的设置不进快照');
+  assert.deepEqual(doc.entries.map((row) => row.id), ['plugin-market', 'grouped'], '页面也不给它开关');
+  assert.ok(
+    doc.skipped.some((row) => row.indexOf('dsh-context') >= 0 && row.indexOf('第三方') >= 0),
+    '跳过要说出来，而不是悄悄消失'
+  );
+  assert.equal(Object.hasOwn(doc.facts, 'config:plugin-market'), true, '官方条目照旧');
+  assert.equal(scope.isExternalEntry('dsh-context'), true);
+  assert.equal(scope.isExternalEntry('@deepseek-ai/dsh-permission'), false);
+  assert.equal(scope.isExternalEntry('cordis:group'), false);
+  assert.equal(scope.isExternalEntry(''), false, '没有名字不算第三方');
+}
+
 /** A saved list of defaults grows once, and a removal after that stays removed. */
 function testDefaultExclusionsGrowOnce() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtrans-exclude-upgrade-'));
@@ -791,6 +815,7 @@ async function testExcludedEntryStaysHome() {
       'ui-settings-general',
       'session-log-deepseek',
       'agent-preset-registry',
+      'permission',
       'llm-deepseek',
     ],
     '默认把答"这台机器是什么"的条目留在家'
@@ -844,6 +869,7 @@ const tests = [
   testLegacyAdoptionRunsOnce,
   testLegacySettingsMigrate,
   testDefaultExclusionsGrowOnce,
+  testThirdPartyEntryStaysHome,
   testPluginToggleFailureSurfaces,
   testAutoLimits,
   testAutoFingerprint,

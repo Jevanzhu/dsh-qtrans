@@ -130,7 +130,7 @@ window.__ModuleLoader__.load({
     // The entries that stay home unless someone says otherwise. A page that reaches
     // an older Host gets no `exclude` to mirror, so the list is restated here;
     // test/routes.test.js checks every default in lib/settings.js against it.
-    const DEFAULT_HELD = ["agent-default-model", "ui-settings-account", "ui-settings-general", "session-log-deepseek", "agent-preset-registry", "llm-deepseek"];
+    const DEFAULT_HELD = ["agent-default-model", "ui-settings-account", "ui-settings-general", "session-log-deepseek", "agent-preset-registry", "permission", "llm-deepseek"];
 
     const DICT = {
       zh: {

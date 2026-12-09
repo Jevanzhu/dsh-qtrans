@@ -133,6 +133,7 @@ async function testSettingsRoundTrip() {
       'ui-settings-general',
       'session-log-deepseek',
       'agent-preset-registry',
+      'permission',
       'llm-deepseek',
     ],
     '默认名单从设置里读得出来'
@@ -374,7 +375,18 @@ async function testClientRegistersItsSeats() {
       webdav: { url: 'https://dav.example', prefix: 'qtrans', hasPassword: true },
       include: {},
       keep: { perSlot: 5, total: 30 },
-      exclude: { config: ['agent-default-model', 'ui-settings-account', 'ui-settings-general', 'llm-deepseek', 'permission'] },
+      exclude: {
+        config: [
+          'agent-default-model',
+          'ui-settings-account',
+          'ui-settings-general',
+          'session-log-deepseek',
+          'agent-preset-registry',
+          'permission',
+          'llm-deepseek',
+          'session-title',
+        ],
+      },
       auto: { enabled: false, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 30, timeoutSeconds: 120, retrySeconds: 30, retryMaxSeconds: 600 },
     },
     { profile: 'desktop', home: '/home/u/.dsh', version: '0.2.0' },
@@ -391,6 +403,7 @@ async function testClientRegistersItsSeats() {
           { id: 'ui-chat', name: '@deepseek-ai/dsh-ui-chat' },
           { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry' },
           { id: 'session-log-deepseek', name: '@deepseek-ai/dsh-session-log-deepseek' },
+          { id: 'permission', name: '@deepseek-ai/dsh-permission-presets' },
         ],
       },
       remote: { createdAt: '2026-12-07T12:00:00.000Z', facts: 3, originProfile: 'web', platform: 'win32', dsh: '1.0.0' },
@@ -450,8 +463,8 @@ async function testClientRegistersItsSeats() {
   const box = (node) => collect(node, (candidate) => candidate.props.type === 'checkbox')[0];
   assert.ok(chip('llm-pi-ai'), '跟着走的条目在列');
   assert.equal(box(chip('llm-pi-ai')).props.checked, true, '勾着就是在同步');
-  assert.ok(chip('permission'), '被排除的条目仍出现，方便在这台机器上撤销');
-  assert.equal(box(chip('permission')).props.checked, false, '取消勾选的就是不同步');
+  assert.ok(chip('session-title'), '被别处排除的条目仍出现，方便在这台机器上撤销');
+  assert.equal(box(chip('session-title')).props.checked, false, '取消勾选的就是不同步');
   for (const id of settingsLib.DEFAULTS.exclude.config) {
     assert.equal(chip(id), undefined, id + ' 确定留在家，不占一行');
   }

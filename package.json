@@ -1,6 +1,6 @@
 {
   "name": "dsh-qtrans",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "private": true,
   "license": "MIT",
   "description": "把 DSH 配置当作事实搬到另一台机器：目标机按自己的客户端与平台重新生成，不复制粘贴文件",

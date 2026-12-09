@@ -399,7 +399,7 @@ async function testRestoreArchive() {
     const b = machine('b', {
       rows: [
         { ...ENTRY, config: { model: 'v2' } },
-        { id: 'b-only', name: 'b-only', config: { a: 1 } },
+        { id: 'b-only', name: '@deepseek-ai/dsh-b-only', config: { a: 1 } },
       ],
     });
     write(b.home, 'skills/b-only/SKILL.md', '# b only\n');
