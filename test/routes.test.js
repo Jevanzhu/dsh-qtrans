@@ -283,7 +283,7 @@ function loadClient() {
   });
   const ctx = {
     effect: (fn) => fn(),
-    locale: { register: () => () => {}, bind: () => (key) => key },
+    locale: { register: () => () => {}, bind: () => (key) => key, getLocale: () => ({ active: 'zh' }) },
     slots: {
       inject: (name, callback) => callback(),
       register: (options, Component) => (registered.push({ ...options, Component }), () => {}),

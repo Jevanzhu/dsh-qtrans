@@ -25,6 +25,108 @@ window.__ModuleLoader__.load({
       retryMaxSeconds: 3600,
     };
 
+    // Entry ids named in words instead of package names. The list is not meant to be
+    // exhaustive: an id nobody translated falls back to a readable group and then to
+    // the id itself, which is what the profile patch shows and therefore what a person
+    // can actually search for. One word may cover several entries — the list is a
+    // glossary, not a schema.
+    const ENTRY_NAMES = {
+      zh: {
+        "agent-default-model": "默认模型",
+        "llm-pi-ai": "自定义提供商",
+        "llm-deepseek": "DeepSeek 路由",
+        "agent-preset-registry": "预设注册表",
+        "ui-settings-general": "界面状态",
+        "ui-settings-account": "账号页状态",
+        "plugin-market": "插件市场",
+        "plugin-manager": "插件安装",
+        permission: "权限",
+        approval: "审批",
+        sandbox: "沙箱",
+        "fs-sandbox": "文件沙箱",
+        "bash-sandbox": "命令沙箱",
+        "pwsh-sandbox": "PowerShell 沙箱",
+        "shell-env": "终端环境",
+        "mcp-manager": "MCP 服务",
+        "web-search-deepseek": "联网搜索",
+        "speech-to-text": "语音输入",
+        "subagent-model-selection-settings": "子代理模型",
+        "office-kit": "Office 工具",
+        cua: "屏幕操作",
+        "ptc-runtime": "PTC 运行时",
+        settings: "设置",
+        locale: "界面语言",
+        "ui-theme": "主题",
+        shortcuts: "快捷键",
+        "auto-review": "自动检查",
+        "plan-mode": "计划模式",
+        worktree: "工作树",
+        goal: "目标",
+      },
+      en: {
+        "agent-default-model": "Default model",
+        "llm-pi-ai": "Custom providers",
+        "llm-deepseek": "DeepSeek route",
+        "agent-preset-registry": "Preset registry",
+        "ui-settings-general": "Interface state",
+        "ui-settings-account": "Account page state",
+        "plugin-market": "Plugin market",
+        "plugin-manager": "Plugin installs",
+        permission: "Permissions",
+        approval: "Approvals",
+        sandbox: "Sandbox",
+        "fs-sandbox": "File sandbox",
+        "bash-sandbox": "Command sandbox",
+        "pwsh-sandbox": "PowerShell sandbox",
+        "shell-env": "Shell environment",
+        "mcp-manager": "MCP servers",
+        "web-search-deepseek": "Web search",
+        "speech-to-text": "Speech input",
+        "subagent-model-selection-settings": "Subagent model",
+        "office-kit": "Office tools",
+        cua: "Screen control",
+        "ptc-runtime": "PTC runtime",
+        settings: "Settings",
+        locale: "Language",
+        "ui-theme": "Theme",
+        shortcuts: "Shortcuts",
+        "auto-review": "Auto review",
+        "plan-mode": "Plan mode",
+        worktree: "Worktree",
+        goal: "Goal",
+      },
+    };
+
+    // Coarse buckets for ids the glossary does not know. Longest prefixes first,
+    // so "client-ui-" wins over "ui-" and "subagent" over "agent".
+    const ENTRY_GROUPS = [
+      ["client-ui-", "界面", "Interface"],
+      ["ui-", "界面", "Interface"],
+      ["subagent", "子代理", "Subagents"],
+      ["agent-", "代理", "Agents"],
+      ["llm-", "模型", "Models"],
+      ["tool-", "工具", "Tools"],
+      ["session", "会话", "Sessions"],
+      ["skill", "技能", "Skills"],
+      ["plugin", "插件", "Plugins"],
+      ["sandbox", "沙箱", "Sandbox"],
+      ["permission", "权限", "Permissions"],
+      ["terminal", "终端", "Terminal"],
+      ["office", "Office", "Office"],
+      ["mcp", "MCP", "MCP"],
+      ["web-", "联网", "Web"],
+      ["cua", "屏幕操作", "Screen control"],
+    ];
+
+    /** The word this page shows for one config entry. */
+    function entryLabel(id, lang) {
+      const names = ENTRY_NAMES[lang] || ENTRY_NAMES.en;
+      if (Object.hasOwn(names, id)) return names[id];
+      const group = ENTRY_GROUPS.find((row) => String(id).indexOf(row[0]) === 0);
+      if (!group) return id;
+      return lang === "zh" ? group[1] : group[2];
+    }
+
     const DICT = {
       zh: {
         title: "DSH 跃迁",
@@ -66,7 +168,8 @@ window.__ModuleLoader__.load({
         incConfigHint: "模型、API 提供方、插件市场索引源",
         incPlugins: "插件",
         incPluginsHint: "按确切版本安装，本平台解析",
-        incInstructions: "全局指令",
+        incInstructions: "AGENTS.md",
+        incInstructionsHint: "DSH 读的全局指令文件，按原文落地",
         incSkills: "技能",
         save: "保存",
         saving: "保存中…",
@@ -171,7 +274,8 @@ window.__ModuleLoader__.load({
         incConfigHint: "Models, providers, plugin index sources",
         incPlugins: "Plugins",
         incPluginsHint: "Exact versions, resolved for this platform",
-        incInstructions: "Global instructions",
+        incInstructions: "AGENTS.md",
+        incInstructionsHint: "The global instruction file DSH reads, landed as written",
         incSkills: "Skills",
         save: "Save",
         saving: "Saving…",
@@ -436,7 +540,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function makeSettings(t) {
+    function makeSettings(t, langOf) {
       return function QTransSettings() {
         const [settings, setSettings] = React.useState(null);
         const [meta, setMeta] = React.useState(null);
@@ -804,6 +908,7 @@ window.__ModuleLoader__.load({
         const counts = (status && status.diff && status.diff.counts) || {};
         const rows = (status && status.diff && status.diff.rows) || [];
         const local = (status && status.local) || {};
+        const lang = langOf();
         // One switch per entry that carries something on this machine, plus any
         // entry the settings keep at home that this machine no longer reports —
         // otherwise an exclusion set on another machine could never be undone.
@@ -955,7 +1060,7 @@ window.__ModuleLoader__.load({
               { className: "qtr-chips" },
               toggle("config", "incConfig", "incConfigHint"),
               toggle("plugins", "incPlugins", "incPluginsHint"),
-              toggle("instructions", "incInstructions", null),
+              toggle("instructions", "incInstructions", "incInstructionsHint"),
               toggle("skills", "incSkills", null)
             ),
             entryRows.length > 0
@@ -975,7 +1080,7 @@ window.__ModuleLoader__.load({
                           checked: travels(row.id),
                           onChange: (event) => patchExclude(row.id, event.target.checked),
                         }),
-                        h("span", null, row.name || row.id)
+                        h("span", null, entryLabel(row.id, lang))
                       )
                     )
                   ),
@@ -1100,7 +1205,10 @@ window.__ModuleLoader__.load({
       const t = ctx.locale.bind(NS);
       styles(ctx);
 
-      const Settings = makeSettings(t);
+      // Read at render time: a locale switch re-renders the slot, so the entry
+      // labels follow without this module subscribing to the locale itself.
+      const langOf = () => ctx.locale.getLocale().active;
+      const Settings = makeSettings(t, langOf);
 
       // A whole page, not a form inside a card: the main panel hands the
       // occupant its full height and no padding, so the screen scrolls itself.
