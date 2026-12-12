@@ -13,7 +13,7 @@ const path = require('node:path');
 const homeLib = require('../lib/home.js');
 const { PREFIX, registerRoutes } = require('../lib/routes.js');
 const settingsLib = require('../lib/settings.js');
-const { run, startDav, write } = require('./support.js');
+const { clone, run, startDav, write } = require('./support.js');
 
 function machine(prefix, options) {
   const settings = options || {};
@@ -22,8 +22,41 @@ function machine(prefix, options) {
   fs.mkdirSync(path.join(home, 'profiles', 'desktop'), { recursive: true });
   write(home, 'AGENTS.md', settings.agents || '# rules\n');
 
+  const rows = settings.rows || [];
+  const bundles = settings.bundles || [];
+  const calls = { installs: [] };
+  const editor = {
+    configuration() {
+      return rows.map((row) => ({
+        entry: { options: { id: row.id, name: row.name } },
+        inherited: {},
+        override: clone(row.config),
+      }));
+    },
+    async edit(entry, change) {
+      const row = rows.find((candidate) => candidate.id === entry.options.id);
+      if (!row) throw new Error('entry is gone');
+      row.config = change(clone(row.config), {});
+    },
+  };
+  const manager = {
+    async listBundles() {
+      return bundles;
+    },
+    async listPlugins() {
+      return [];
+    },
+    async installBundle(spec, installOptions) {
+      calls.installs.push({ spec, options: installOptions });
+      return { application: 'applied' };
+    },
+    async setPluginEnabled() {},
+  };
+
   const routes = new Map();
   const ctx = {
+    configEditor: editor,
+    pluginManager: manager,
     profileContext: { name: 'desktop', home, dir: path.join(home, 'profiles', 'desktop') },
     connection: {
       fetch: {
@@ -38,7 +71,7 @@ function machine(prefix, options) {
     logger: { warn: () => {} },
   };
   registerRoutes(ctx, {});
-  return { root, home, ctx, routes };
+  return { root, home, ctx, routes, rows, bundles, calls };
 }
 
 function call(target, suffix, init) {
@@ -61,6 +94,7 @@ async function testMountsEveryRoute() {
     '/api/qtrans/archives',
     '/api/qtrans/archives/remove',
     '/api/qtrans/ping',
+    '/api/qtrans/plugins/install',
     '/api/qtrans/pull',
     '/api/qtrans/push',
     '/api/qtrans/settings',
@@ -76,7 +110,7 @@ async function testSettingsRoundTrip() {
   assert.equal(before.ok, true);
   assert.equal(before.settings.webdav.password, '', '页面拿不到密码');
   assert.equal(before.settings.webdav.hasPassword, false, '默认没有密码');
-  assert.equal(before.settings.include.config, true);
+  assert.equal(Object.hasOwn(before.settings, 'include'), false, '范围固定，设置里不再有开关');
   assert.equal(before.meta.profile, 'desktop');
   assert.equal(before.meta.version, require('../package.json').version, '页面拿得到装的是哪一版');
 
@@ -84,12 +118,12 @@ async function testSettingsRoundTrip() {
     await call(
       target,
       '/settings',
-      settingsBody({ webdav: { url: 'https://dav.example/dav', username: 'me', prefix: 'sync' }, include: { skills: false, plugins: false } })
+      settingsBody({ webdav: { url: 'https://dav.example/dav', username: 'me', prefix: 'sync' }, keep: { perSlot: 2, total: 10 } })
     )
   );
   assert.equal(saved.settings.webdav.url, 'https://dav.example/dav');
-  assert.equal(saved.settings.include.skills, false, '关掉的组要持久化');
-  assert.equal(saved.settings.include.instructions, true, '没提的组保持默认');
+  assert.deepEqual(saved.settings.keep, { perSlot: 2, total: 10 }, '存档配额持久化');
+  assert.equal(Object.hasOwn(saved.settings, 'include'), false, '旧页面带来的范围键被丢掉');
 
   const withSecret = await json(
     await call(
@@ -123,24 +157,13 @@ async function testSettingsRoundTrip() {
   const after = await json(await call(target, '/settings', { method: 'GET' }));
   assert.deepEqual(after.settings, again.settings);
 
-  // Facts this machine keeps to itself are a setting, and the page is where they
-  // are named: the list round-trips and lands in settings.json.
-  assert.deepEqual(
-    after.settings.exclude.config,
-    [
-      'agent-default-model',
-      'ui-settings-account',
-      'ui-settings-general',
-      'session-log-deepseek',
-      'agent-preset-registry',
-      'permission',
-      'llm-deepseek',
-    ],
-    '默认名单从设置里读得出来'
+  const chosen = await json(await call(target, '/settings', settingsBody({ include: { entries: ['permission'] } })));
+  assert.equal(Object.hasOwn(chosen.settings, 'include'), false, '旧页面 POST 的范围键不会落盘');
+  assert.equal(
+    Object.hasOwn(JSON.parse(fs.readFileSync(path.join(store, 'settings.json'), 'utf8')), 'include'),
+    false,
+    'settings.json 里不再有范围键'
   );
-  const keptHome = await json(await call(target, '/settings', settingsBody({ exclude: { config: ['permission'] } })));
-  assert.deepEqual(keptHome.settings.exclude.config, ['permission'], '页面改的列表回来了');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(store, 'settings.json'), 'utf8')).exclude.config, ['permission'], '落在本机设置里');
 }
 
 async function testStatusUnconfigured() {
@@ -156,11 +179,14 @@ async function testStatusUnconfigured() {
 async function testPushAndPullOverHttp() {
   const dav = await startDav();
   try {
-    const a = machine('a', { agents: '# from A\n' });
+    const a = machine('a', {
+      rows: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: { v: 1 } } }],
+    });
     await call(a, '/settings', settingsBody({ webdav: { url: dav.url, prefix: 'qtrans' } }));
     const pushed = await json(await call(a, '/push', settingsBody({})));
     assert.equal(pushed.ok, true);
     assert.equal(pushed.facts, 1);
+    assert.ok(pushed.archive);
     assert.match(pushed.archive, /__push\.json$/, '上传顺手留一个档');
 
     const archives = await json(await call(a, '/archives', { method: 'GET' }));
@@ -168,15 +194,17 @@ async function testPushAndPullOverHttp() {
     assert.equal(archives.rows.length, 1);
     assert.deepEqual(archives.keep, { perSlot: 5, total: 30 }, '页面读得到配额');
 
-    const b = machine('b');
-    fs.rmSync(path.join(b.home, 'AGENTS.md'), { force: true });
+    const b = machine('b', {
+      rows: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: {} }],
+    });
     await call(b, '/settings', settingsBody({ webdav: { url: dav.url, prefix: 'qtrans' } }));
     const before = await json(await call(b, '/status', { method: 'GET' }));
     assert.equal(before.diff.counts.pull, 1);
 
     const pulled = await json(await call(b, '/pull', settingsBody({})));
-    assert.deepEqual(pulled.wrote, ['AGENTS.md']);
-    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from A\n');
+    assert.deepEqual(pulled.wrote, ['config:llm-pi-ai']);
+    assert.deepEqual(b.rows[0].config, { providers: { v: 1 } }, '配置由本机 configEditor 落地');
+    assert.deepEqual(b.calls.installs, [], '拉取不装插件');
 
     const after = await json(await call(b, '/status', { method: 'GET' }));
     assert.equal(after.diff.counts.pull, 0);
@@ -197,23 +225,26 @@ async function testPushAndPullOverHttp() {
 async function testHeldConflictComesBackOk() {
   const dav = await startDav();
   try {
-    const a = machine('a', { agents: '# from A\n' });
+    const a = machine('a', {
+      rows: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: { v: 1 } } }],
+    });
     await call(a, '/settings', settingsBody({ webdav: { url: dav.url, prefix: 'qtrans' } }));
     await call(a, '/push', settingsBody({}));
 
-    const b = machine('b');
-    fs.rmSync(path.join(b.home, 'AGENTS.md'), { force: true });
+    const b = machine('b', {
+      rows: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: {} }],
+    });
     await call(b, '/settings', settingsBody({ webdav: { url: dav.url, prefix: 'qtrans' } }));
     await call(b, '/pull', settingsBody({}));
 
-    write(b.home, 'AGENTS.md', '# from B\n');
-    write(a.home, 'AGENTS.md', '# from A again\n');
+    b.rows[0].config = { providers: { v: 2 } };
+    a.rows[0].config = { providers: { v: 3 } };
     await call(a, '/push', settingsBody({ force: true }));
 
     const held = await json(await call(b, '/pull', settingsBody({})));
     assert.equal(held.ok, true, '挂起是结果，不是请求失败');
-    assert.deepEqual(held.pending.map((row) => row.key), ['AGENTS.md']);
-    assert.equal(fs.readFileSync(path.join(b.home, 'AGENTS.md'), 'utf8'), '# from B\n');
+    assert.deepEqual(held.pending.map((row) => row.key), ['config:llm-pi-ai']);
+    assert.deepEqual(b.rows[0].config, { providers: { v: 2 } }, '本机的值留着');
 
     const after = await json(await call(b, '/status', { method: 'GET' }));
     assert.equal(after.diff.counts.push, 1, '顶着的一条下次仍算本机待上传');
@@ -226,7 +257,9 @@ async function testHeldConflictComesBackOk() {
 async function testDeleteArchiveOverHttp() {
   const dav = await startDav();
   try {
-    const a = machine('a', { agents: '# from A\n' });
+    const a = machine('a', {
+      rows: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers: { v: 1 } } }],
+    });
     await call(a, '/settings', settingsBody({ webdav: { url: dav.url, prefix: 'qtrans' } }));
     const pushed = await json(await call(a, '/push', settingsBody({})));
     const listed = await json(await call(a, '/archives', { method: 'GET' }));
@@ -262,6 +295,7 @@ async function testWithoutCarrier() {
 
 async function testUpdateWithoutManager() {
   const target = machine('bare-update');
+  delete target.ctx.pluginManager;
   const answer = await json(await call(target, '/update', settingsBody({ apply: false })));
   assert.equal(answer.ok, false);
   assert.match(answer.error, /pluginManager/);
@@ -373,41 +407,30 @@ async function testClientRegistersItsSeats() {
   const values = [
     {
       webdav: { url: 'https://dav.example', prefix: 'qtrans', hasPassword: true },
-      include: {},
       keep: { perSlot: 5, total: 30 },
-      exclude: {
-        config: [
-          'agent-default-model',
-          'ui-settings-account',
-          'ui-settings-general',
-          'session-log-deepseek',
-          'agent-preset-registry',
-          'permission',
-          'llm-deepseek',
-          'session-title',
-        ],
-      },
       auto: { enabled: false, detectSeconds: 10, debounceSeconds: 30, intervalMinutes: 30, timeoutSeconds: 120, retrySeconds: 30, retryMaxSeconds: 600 },
     },
     { profile: 'desktop', home: '/home/u/.dsh', version: '0.2.0' },
     {
-      diff: { counts: { push: 1, pull: 2, conflict: 0 }, rows: [] },
+      diff: { counts: { push: 1, pull: 0, conflict: 0 }, rows: [] },
       local: {
-        facts: 3,
+        facts: 2,
         skipped: [],
-        entries: [
-          { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model' },
-          { id: 'permission', name: '@deepseek-ai/dsh-permission' },
-          { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai' },
-          { id: 'ui-theme', name: '@deepseek-ai/dsh-ui-theme' },
-          { id: 'ui-chat', name: '@deepseek-ai/dsh-ui-chat' },
-          { id: 'agent-preset-registry', name: '@deepseek-ai/dsh-agent-preset-registry' },
-          { id: 'session-log-deepseek', name: '@deepseek-ai/dsh-session-log-deepseek' },
-          { id: 'permission', name: '@deepseek-ai/dsh-permission-presets' },
+        configs: [
+          { id: 'llm-pi-ai', keys: ['providers'] },
+          { id: 'plugin-market', keys: ['indexes'] },
         ],
       },
-      remote: { createdAt: '2026-12-07T12:00:00.000Z', facts: 3, originProfile: 'web', platform: 'win32', dsh: '1.0.0' },
+      remote: { createdAt: '2026-12-07T12:00:00.000Z', facts: 2, plugins: 2, originProfile: 'web', platform: 'win32', dsh: '1.0.0' },
       baseAt: null,
+      plugins: {
+        counts: { same: 1, install: 1, update: 0, switch: 0, local: 0, blocked: 0 },
+        total: 2,
+        rows: [
+          { name: 'dsh-context', spec: 'dsh-context@0.91.0', enabled: true, state: 'install' },
+          { name: 'dsh-qtrans', spec: 'dsh-qtrans@0.2.0', enabled: true, state: 'same' },
+        ],
+      },
     },
     '',
     null,
@@ -417,6 +440,7 @@ async function testClientRegistersItsSeats() {
       { name: '20261207T121503123Z__DEVICE__web__push.json', at: '2026-12-07T12:15:03.123Z', device: 'DEVICE', profile: 'web', kind: 'push', bytes: 2048 },
     ],
     '',
+    [],
     null,
   ];
   const tree = client.render(form, values);
@@ -429,7 +453,10 @@ async function testClientRegistersItsSeats() {
   assert.equal(radios.length, 2, '一行中转站当前版本，一行那个档');
   assert.deepEqual(radios.map((node) => node.props.checked), [true, false], '默认选最新的');
 
-  const labels = collect(tree, (node) => node.props.className === 'qtr-pick-label');
+  // The archive picker is the radio list; the config rows share the class but carry
+  // a checkbox and an id, so the radios are what identifies a pick.
+  const pickRows = collect(tree, (node) => node.props.className === 'qtr-pick' && collect(node, (child) => child.props.type === 'radio').length > 0);
+  const labels = pickRows.map((node) => collect(node, (child) => child.props.className === 'qtr-pick-label')[0]);
   assert.equal(labels[0].children[0], 'archiveLive');
   assert.match(labels[1].children[0], /DEVICE/, '档名带上设备与 profile');
 
@@ -453,28 +480,57 @@ async function testClientRegistersItsSeats() {
     '自动保存区自带保存按钮'
   );
 
-  // One switch per word: several ids can answer the same question, and an entry
-  // that stays home for good is not offered a choice at all.
-  const chip = (id) =>
-    collect(
-      tree,
-      (node) => node.props.className === 'qtr-chip' && typeof node.props.title === 'string' && node.props.title.split(' · ').indexOf(id) >= 0
-    )[0];
-  const box = (node) => collect(node, (candidate) => candidate.props.type === 'checkbox')[0];
-  assert.ok(chip('llm-pi-ai'), '跟着走的条目在列');
-  assert.equal(box(chip('llm-pi-ai')).props.checked, true, '勾着就是在同步');
-  assert.ok(chip('session-title'), '被别处排除的条目仍出现，方便在这台机器上撤销');
-  assert.equal(box(chip('session-title')).props.checked, false, '取消勾选的就是不同步');
-  for (const id of settingsLib.DEFAULTS.exclude.config) {
-    assert.equal(chip(id), undefined, id + ' 确定留在家，不占一行');
-  }
-  const uiChips = collect(
-    tree,
-    (node) => node.props.className === 'qtr-chip' && typeof node.props.title === 'string' && node.props.title.split(' · ').some((id) => id.indexOf('ui-') === 0)
+  // The scope is fixed: two rows, stated rather than ticked, and no id on screen.
+  const fixed = (id) => collect(tree, (node) => node.props.className === 'qtr-pick qtr-pick--fixed' && node.props["data-id"] === id)[0];
+  assert.ok(fixed('llm-pi-ai'), '自定义提供商在列');
+  assert.ok(fixed('plugin-market'), '插件市场来源在列');
+  assert.equal(collect(tree, (node) => node.props.className === 'qtr-pick qtr-pick--fixed').length, 2, '范围就是两条');
+  assert.deepEqual(
+    collect(tree, (node) => node.props.className === 'qtr-pick-label').filter((node) => node.children[0] === 'rangeProviders').length,
+    1,
+    '范围行说的是功能名'
   );
-  assert.equal(uiChips.length, 1, '同一个词只出一个开关');
-  assert.deepEqual(uiChips[0].props.title.split(' · ').sort(), ['ui-chat', 'ui-theme'], '组里带着所有同类条目');
-  assert.equal(collect(tree, (node) => node.props.className === 'qtr-label' && node.children[0] === 'excludeLabel').length, 1, '这一组有名字');
+  assert.equal(
+    collect(tree, (node) => node.props.className === 'qtr-pick qtr-pick--fixed' && collect(node, (child) => child.props.type === 'checkbox').length > 0).length,
+    0,
+    '固定范围不给勾选'
+  );
+  assert.equal(
+    collect(tree, (node) => node.props.className === 'qtr-pick-tail' && String(node.children[0]).indexOf('entryKeys') === 0).length,
+    2,
+    '两条都写出本机设了几项'
+  );
+
+  // Plugins are a list, not a fact: a row carries a checkbox, and installing is a
+  // separate press that the page arms only after a tick.
+  const pluginRow = (name) => collect(tree, (node) => node.props.className === 'qtr-pick' && node.props["data-id"] === name)[0];
+  const installable = pluginRow('dsh-context');
+  assert.ok(installable, '中转站清单里的插件列出来');
+  const installBox = collect(installable, (node) => node.props.type === 'checkbox')[0];
+  assert.equal(installBox.props.checked, false, '默认不勾');
+  assert.equal(installBox.props.disabled, false, '可安装的勾得动');
+  assert.equal(
+    collect(installable, (node) => node.props.className === 'qtr-pick-tail')[0].children[0],
+    'pluginInstallState',
+    '状态写着可安装'
+  );
+  const sameRow = pluginRow('dsh-qtrans');
+  assert.equal(collect(sameRow, (node) => node.props.type === 'checkbox')[0].props.disabled, true, '已一致的不给勾');
+  const installButton = () =>
+    collect(section(tree, 'secSync'), (node) => node.props.className === 'qtr-btn qtr-btn--ghost' && node.children[0] === 'pluginInstall')[0];
+  assert.ok(installButton(), '有安装按钮');
+  assert.equal(installButton().props.disabled, true, '没勾就不给装');
+  const armedPlugins = client.render(
+    form,
+    values.map((value, index) => (index === 9 ? ['dsh-context'] : value))
+  );
+  const armedRow = collect(armedPlugins, (node) => node.props.className === 'qtr-pick' && node.props["data-id"] === 'dsh-context')[0];
+  assert.equal(collect(armedRow, (node) => node.props.type === 'checkbox')[0].props.checked, true);
+  assert.equal(
+    collect(section(armedPlugins, 'secSync'), (node) => node.props.className === 'qtr-btn qtr-btn--ghost' && node.children[0] === 'pluginInstall')[0].props.disabled,
+    false,
+    '勾过就能按'
+  );
 
   // Setup folds away once it is filled in: one summary line plus an Edit button.
   const folds = collect(tree, (node) => node.props.className === 'qtr-fold');
@@ -504,7 +560,7 @@ async function testClientRegistersItsSeats() {
 
   // Nothing to summarize before a relay exists, so the form opens itself.
   const blank = client.render(form, [
-    { webdav: { url: '', prefix: 'qtrans' }, include: {}, keep: { perSlot: 5, total: 30 } },
+    { webdav: { url: '', prefix: 'qtrans' }, keep: { perSlot: 5, total: 30 } },
     null,
     null,
     '',
@@ -513,6 +569,7 @@ async function testClientRegistersItsSeats() {
     '',
     [],
     '',
+    [],
     null,
   ]);
   assert.equal(collect(blank, (node) => node.props.className === 'qtr-fold').length, 0, '没配好时不收起');
@@ -557,7 +614,7 @@ async function testPluginAppliesBothHalves() {
     logger: { warn: () => {} },
   };
   mod.apply(ctx, {});
-  assert.equal(routes.size, 8, '两个半边都要装起来');
+  assert.equal(routes.size, 9, '两个半边都要装起来');
   assert.equal(command.name, 'qtrans');
 }
 

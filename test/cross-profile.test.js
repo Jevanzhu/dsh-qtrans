@@ -2,9 +2,8 @@
 
 /**
  * One machine's desktop profile becomes another machine's web profile: facts carry
- * no profile dimension, exact plugin versions are re-resolved here, the market index
- * sources land in the target's own entry, and a fact this machine cannot represent
- * is reported instead of deleting the relay's copy.
+ * no profile dimension, the two shared entries land in the target's own rows, and
+ * the plugin catalog is only a list — installing stays a decision on this machine.
  */
 
 const assert = require('node:assert/strict');
@@ -17,7 +16,6 @@ const port = require('../lib/port.js');
 const state = require('../lib/state.js');
 const { clone, run, startDav, write } = require('./support.js');
 
-const ALL = { config: true, plugins: true, instructions: true, skills: true };
 const SHA = 'a4e6c518c85876791612ec31b4816d25c0ccd6ae';
 const PURGE = 'github:kingcharleslzy-ai/dsh-purge#' + SHA;
 const INDEX_A = 'https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json';
@@ -58,29 +56,8 @@ function machine(name, profile, options) {
         .filter((row) => row.installed)
         .map((row) => ({ moduleName: row.name, patchId: row.name, entryId: 'entry:' + row.name, enabled: row.enabled }));
     },
-    // Installing changes the inventory, which is what the next capture reads.
-    async installBundle(spec, options) {
-      calls.installs.push({ spec, options });
-      let plugin = spec;
-      let version = '';
-      if (spec.startsWith('github:')) {
-        plugin = 'dsh-purge-community';
-        version = '0.3.0';
-      } else {
-        const at = spec.lastIndexOf('@');
-        plugin = spec.slice(0, at);
-        version = spec.slice(at + 1);
-      }
-      const enabled = Boolean(options && options.enabled);
-      const existing = bundles.find((row) => row.name === plugin);
-      if (existing) {
-        existing.source = spec;
-        existing.version = version;
-        existing.installed = true;
-        existing.enabled = enabled;
-      } else {
-        bundles.push({ name: plugin, version, installed: true, enabled, source: spec });
-      }
+    async installBundle(spec, installOptions) {
+      calls.installs.push({ spec, options: installOptions });
       return { application: 'applied' };
     },
     async setPluginEnabled(id, enabled) {
@@ -97,14 +74,11 @@ function machine(name, profile, options) {
 }
 
 function settingsOf(davUrl) {
-  return {
-    webdav: { url: davUrl, username: 'tester', passwordEnv: '', prefix: 'qtrans' },
-    include: ALL,
-  };
+  return { webdav: { url: davUrl, username: 'tester', passwordEnv: '', prefix: 'qtrans' }, keep: { perSlot: 0, total: 0 } };
 }
 
 function desktopMachine() {
-  const box = machine('desktop', 'desktop', {
+  return machine('desktop', 'desktop', {
     rows: [
       {
         id: 'agent-default-model',
@@ -132,9 +106,6 @@ function desktopMachine() {
       { name: 'dsh-purge-community', version: '0.3.0', installed: true, enabled: true, source: PURGE },
     ],
   });
-  write(box.home, 'AGENTS.md', '# desktop rules\n');
-  write(box.home, 'skills/demo/SKILL.md', '# demo\n');
-  return box;
 }
 
 function webMachine() {
@@ -142,7 +113,6 @@ function webMachine() {
     rows: [
       { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: {} },
       { id: 'permission', name: '@deepseek-ai/dsh-permission', config: {} },
-      // The bundle ships the row, so the entry exists with no override yet.
       { id: 'plugin-market', name: '@deepseek-ai/dsh-plugin-market', config: {} },
     ],
     bundles: [{ name: 'dsh-context', version: '0.78.1', installed: true, enabled: true, source: 'dsh-context@0.78.1' }],
@@ -159,49 +129,36 @@ async function testDesktopToWeb() {
     const settings = settingsOf(dav.url);
     const desktop = desktopMachine();
     const pushed = await port.push(desktop.ctx, desktop.where, settings, {});
-    assert.equal(pushed.facts, 8, '四条配置、两个插件、两个文件');
+    assert.equal(pushed.facts, 2, '只有两条共享配置上传');
+    assert.equal(pushed.plugins, 2, '插件清单一起发布');
 
     const web = webMachine();
     const pulled = await port.pull(web.ctx, web.where, settings, {});
-
-    assert.deepEqual(pulled.wrote.sort(), [
-      'AGENTS.md',
-      'config:agent-default-model',
-      'config:permission',
-      'config:plugin-market',
-      'plugin:dsh-context',
-      'plugin:dsh-purge-community',
-      'skills/demo/SKILL.md',
-    ]);
+    assert.deepEqual(pulled.wrote, ['config:plugin-market'], '只落地本机能表示的那一条');
     assert.deepEqual(
       pulled.skipped.map((row) => ({ key: row.key, reason: row.reason })),
       [{ key: 'config:llm-pi-ai', reason: 'entry-missing' }],
       '本机没有这个条目就报出来'
     );
+    assert.deepEqual(web.calls.installs, [], '拉取不装任何插件');
 
     assert.deepEqual(rowOf(web, 'plugin-market').config.indexes, [INDEX_A, INDEX_B], '索引源落进本机自己的条目');
-    assert.deepEqual(rowOf(web, 'permission').config, { defaultPreset: 'danger-full-access', approval: 'never' }, '权限配置同样搬运，由人审核');
-    assert.deepEqual(rowOf(web, 'agent-default-model').config, { provider: 'ccats', model: 'deepseek-v4-pro' });
+    assert.deepEqual(rowOf(web, 'permission').config, {}, '范围之外的权限配置原样');
+    assert.deepEqual(rowOf(web, 'agent-default-model').config, {}, '默认模型由每台机器自己决定');
 
-    assert.deepEqual(web.calls.installs.map((call) => call.spec), ['dsh-context@0.90.1', PURGE], '装的是记录里的确切版本与提交');
-    assert.deepEqual(web.calls.installs.map((call) => call.options.saveExact), [true, true]);
-    assert.equal(web.bundles.find((row) => row.name === 'dsh-context').version, '0.90.1', '0.78.1 被提到 0.90.1');
-
-    assert.equal(fs.readFileSync(path.join(web.home, 'AGENTS.md'), 'utf8'), '# desktop rules\n');
-    assert.equal(fs.readFileSync(path.join(web.home, 'skills/demo/SKILL.md'), 'utf8'), '# demo\n');
+    const seen = await port.status(web.ctx, web.where, settings, {});
+    assert.equal(seen.plugins.counts.update, 1, '本机版本低，显示可更新');
+    assert.equal(seen.plugins.counts.install, 1, '本机没有的显示可安装');
+    assert.equal(seen.diff.counts.same, 1, 'plugin-market 已一致；跳过的条目不再参与比较');
 
     const snapshot = JSON.parse(dav.store.get('/dav/qtrans/state.json'));
     assert.equal(snapshot.originProfile, 'desktop');
     assert.equal(port.keyOf(settings), 'qtrans/state.json', '快照路径里没有 profile 段');
 
-    const recaptured = await state.capture(web.ctx, web.where, ALL);
+    const recaptured = await state.capture(web.ctx, web.where);
     assert.equal(recaptured.originProfile, 'web');
     assert.deepEqual(recaptured.facts['config:plugin-market'].config.indexes, [INDEX_A, INDEX_B], '同一条事实现在由 web profile 表示');
-
-    const status = await port.status(web.ctx, web.where, settings);
-    assert.equal(status.diff.counts.push, 0);
-    assert.equal(status.diff.counts.conflict, 0);
-    assert.equal(status.diff.counts.same, 7, '七条已一致，被跳过的那条不再参与比较');
+    assert.deepEqual(recaptured.plugins, [{ name: 'dsh-context', spec: 'dsh-context@0.78.1', enabled: true }], '清单读的是本机装了什么');
   } finally {
     await dav.close();
   }
@@ -215,12 +172,10 @@ async function testSecondPullIsNoOp() {
     await port.push(desktop.ctx, desktop.where, settings, {});
     const web = webMachine();
     await port.pull(web.ctx, web.where, settings, {});
-    const installs = web.calls.installs.length;
 
     const again = await port.pull(web.ctx, web.where, settings, {});
     assert.deepEqual(again.wrote, []);
-    assert.deepEqual(again.removed, []);
-    assert.equal(web.calls.installs.length, installs, '已经一致的插件不重装');
+    assert.deepEqual(web.calls.installs, []);
   } finally {
     await dav.close();
   }

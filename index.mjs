@@ -14,8 +14,10 @@ export const inject = ['commands', 'connection'];
 
 const USAGE = [
   '/qtrans status — 本机、中转站与上次同步的差异',
-  '/qtrans push [--force] — 把本机的事实上传，顺手留一个存档',
-  '/qtrans pull [--force] — 拉取，并按本机版本与平台填进来',
+  '/qtrans push [--force] — 把两条共享配置与本机插件清单上传，顺手留一个存档',
+  '/qtrans pull [--force] — 拉取两条共享配置，并按本机环境填进来',
+  '/qtrans plugins — 看中转站插件清单与本机的差别',
+  '/qtrans install <插件名…> — 从清单里手动安装（不会自动装）',
   '/qtrans archives — 列出中转站上的存档',
   '/qtrans restore <存档名> — 回到某一个存档（恢复前的状态也会留档）',
   '/qtrans delete <存档名> — 删掉中转站上的一个存档，删了就回不去',
@@ -30,17 +32,19 @@ function formatTime(value) {
   return date.toLocaleString('zh-CN', { hour12: false });
 }
 
-function describeStatus(result, settings) {
+function describeStatus(result) {
   const lines = [];
   const skipped = result.local.skipped.length > 0 ? '（跳过 ' + result.local.skipped.length + ' 项）' : '';
-  lines.push('本机 ' + result.local.facts + ' 条事实' + skipped);
+  lines.push('本机 ' + result.local.facts + ' 条共享配置' + skipped + '，插件 ' + (result.local.plugins || []).length + ' 个');
   if (result.remoteError) lines.push('中转站不可达: ' + result.remoteError);
   else if (!result.remote) lines.push('中转站还没有快照');
   else {
     lines.push(
       '中转站 ' +
         result.remote.facts +
-        ' 条（' +
+        ' 条共享配置、' +
+        (result.remote.plugins || 0) +
+        ' 个插件（' +
         formatTime(result.remote.createdAt) +
         ' · ' +
         (result.remote.originProfile || '?') +
@@ -52,15 +56,33 @@ function describeStatus(result, settings) {
     );
   }
   lines.push('上次同步: ' + formatTime(result.baseAt));
-  const kept = (settings && settings.exclude && settings.exclude.config) || [];
-  if (kept.length > 0) lines.push('不同步 ' + kept.length + ' 条配置: ' + kept.join('、'));
+  lines.push('同步范围：自定义提供商、插件市场来源；其余由每台机器自己决定');
 
   if (!result.diff) {
     lines.push('差异未知：中转站不可达');
     return lines.join('\n');
   }
   if (result.remote && result.remote.outOfScope > 0) {
-    lines.push('中转站另有 ' + result.remote.outOfScope + ' 条不在同步范围，不会落地');
+    lines.push('中转站另有 ' + result.remote.outOfScope + ' 条旧版本留下的条目，不会落地');
+  }
+  if (result.plugins) {
+    const counts = result.plugins.counts;
+    lines.push(
+      '插件清单：可安装 ' +
+        counts.install +
+        '，可更新 ' +
+        counts.update +
+        '，开关不同 ' +
+        counts.switch +
+        '，已一致 ' +
+        counts.same +
+        '，仅本机 ' +
+        counts.local
+    );
+    for (const row of result.plugins.rows.filter((item) => item.state === 'install' || item.state === 'update').slice(0, 8)) {
+      lines.push('  ' + (row.state === 'install' ? '可装' : '可更新') + '  ' + row.name + '  ' + row.spec);
+    }
+    if (counts.install + counts.update > 0) lines.push('用 /qtrans install <插件名> 手动安装，或用设置页勾选');
   }
   const counts = result.diff.counts;
   lines.push('待上传 ' + counts.push + '，待拉取 ' + counts.pull + '，挂起 ' + counts.conflict);
@@ -71,12 +93,12 @@ function describeStatus(result, settings) {
 }
 
 function describePush(result) {
-  const lines = ['已上传 ' + result.facts + ' 条事实 → ' + result.key];
+  const lines = ['已上传 ' + result.facts + ' 条共享配置、' + result.plugins + ' 个插件清单 → ' + result.key];
   if (result.forced) lines.push('（强制覆盖，中转站原有 ' + (result.diff.counts.pull + result.diff.counts.conflict) + ' 项改动被盖掉）');
   if (result.unchanged) lines.push('（中转站已经是这些值，这次没有写入）');
   for (const row of result.resolved || []) lines.push('  按版本  ' + row.key + '（' + row.note + '）');
   for (const row of result.pending || []) lines.push('  挂起  ' + row.key + '（' + row.note + '）');
-  if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（不在同步范围，或只是本机路径）');
+  if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（旧版本留下的条目）');
   if (result.skipped.length > 0) lines.push('跳过: ' + result.skipped.join('；'));
   return lines.join('\n');
 }
@@ -114,6 +136,34 @@ function describeArchives(result) {
   return lines.join('\n');
 }
 
+function describePlugins(result) {
+  if (!result.plugins) return '中转站不可达' + (result.remoteError ? '：' + result.remoteError : '');
+  const lines = ['插件清单：' + result.plugins.total + ' 个'];
+  const label = {
+    install: '可安装',
+    update: '可更新',
+    switch: '开关不同',
+    same: '已一致',
+    local: '仅本机',
+    blocked: '本机路径',
+  };
+  for (const row of result.plugins.rows) {
+    lines.push('  ' + String(label[row.state] || row.state) + '  ' + row.name + '  ' + row.spec);
+  }
+  lines.push('在设置页勾选，或用 /qtrans install <插件名…>；不会自动安装');
+  return lines.join('\n');
+}
+
+function describeInstall(result) {
+  const ok = (result.results || []).filter((row) => row.ok);
+  const bad = (result.results || []).filter((row) => !row.ok);
+  const lines = ['已安装或已对齐 ' + ok.length + ' 个'];
+  for (const row of ok) lines.push('  ' + row.name + (row.status === 'switch' ? '  开关已改' : ''));
+  for (const row of bad) lines.push('  失败  ' + row.name + '：' + row.error);
+  if (ok.length > 0) lines.push('重启 DSH 后生效');
+  return lines.join('\n');
+}
+
 function describeForget(result) {
   const lines = ['已删除存档 ' + result.removed];
   lines.push('中转站还剩 ' + result.rows.length + ' 个存档');
@@ -121,10 +171,10 @@ function describeForget(result) {
 }
 
 function describePull(result) {
-  const lines = ['写入 ' + result.wrote.length + ' 条，删除 ' + result.removed.length + ' 条'];
+  const lines = ['写入 ' + result.wrote.length + ' 条共享配置'];
   if (result.restored) lines.unshift('已恢复到存档 ' + result.archive);
   if (result.kept && result.kept.length > 0) {
-    lines.push('  保留  ' + result.kept.length + ' 条本机独有的配置/插件事实（DSH 没有删除它们的接口）');
+    lines.push('  保留  ' + result.kept.length + ' 条本机独有的配置（DSH 没有删除它们的接口）');
   }
   if (result.safety) lines.push('恢复前的状态存成 ' + result.safety);
   for (const row of result.warnings || []) lines.push('  提示  ' + row);
@@ -135,7 +185,7 @@ function describePull(result) {
   for (const row of result.resolved || []) lines.push('  按版本  ' + row.key + '（' + row.note + '）');
   for (const row of result.pending || []) lines.push('  挂起  ' + row.key + '（' + row.note + '）');
   for (const row of result.unsent || []) lines.push('  未上传  ' + row.key + '（' + row.note + '）');
-  if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（不在同步范围，或只是本机路径）');
+  if (result.dropped && result.dropped.length > 0) lines.push('  不同步  ' + result.dropped.length + ' 条（旧版本留下的条目）');
   lines.push(
     '来自 ' +
       (result.source.originProfile || '?') +
@@ -156,7 +206,14 @@ async function run(ctx, config, args, signal) {
 
   switch (sub) {
     case 'status':
-      return describeStatus(await port.status(ctx, where, settings, { signal }), settings);
+      return describeStatus(await port.status(ctx, where, settings, { signal }));
+    case 'plugins':
+      return describePlugins(await port.status(ctx, where, settings, { signal }));
+    case 'install': {
+      const names = args.slice(1);
+      if (names.length === 0) throw new Error('要装哪一个？先跑 /qtrans plugins 看清单');
+      return describeInstall(await port.install(ctx, settings, names, { signal }));
+    }
     case 'push':
       return describePush(await port.push(ctx, where, settings, { force: args.includes('--force'), signal }));
     case 'pull':
@@ -192,7 +249,7 @@ export function apply(ctx, config) {
     ctx.commands.register({
       name: 'qtrans',
       description: '跨机器迁移 DSH 配置：搬事实，目标机按自己的版本与平台重新生成',
-      input: { hint: 'status | push | pull | archives | restore | ping | update' },
+      input: { hint: 'status | push | pull | plugins | install | archives | restore | ping | update' },
       handler: async (invocation) => {
         const raw = String(invocation.rawInput || '').trim();
         const args = raw.split(/\s+/).filter(Boolean);

@@ -25,37 +25,49 @@ window.__ModuleLoader__.load({
       retryMaxSeconds: 3600,
     };
 
-    // Entry ids named in words instead of package names. The list is not meant to be
-    // exhaustive: an id nobody translated falls back to a readable group and then to
-    // the id itself, which is what the profile patch shows and therefore what a person
-    // can actually search for. One word may cover several entries — the list is a
-    // glossary, not a schema.
+    // What a person calls one entry, not what DSH files it under. Rows show these
+    // words; the entry id and its package stay out of the page and live in the row's
+    // tooltip, which is where someone matching a profile patch still needs them.
+    // The list is a glossary, not a schema: an id nobody translated gets a readable
+    // spelling of itself, and a group heading to sit under.
     const ENTRY_NAMES = {
       zh: {
         "agent-default-model": "默认模型",
+        "agent-preset-registry": "默认预设",
+        "agent-loop": "代理循环",
+        subagent: "子代理上限",
+        "subagent-model-selection-settings": "子代理模型",
         "llm-pi-ai": "自定义提供商",
-        "llm-deepseek": "DeepSeek 路由",
-        "agent-preset-registry": "预设注册表",
-        "ui-settings-general": "界面状态",
-        "ui-settings-account": "账号页状态",
-        "plugin-market": "插件",
-        "plugin-manager": "插件",
-        "dsh-context": "插件",
-        permission: "权限",
-        approval: "审批",
+        "llm-deepseek": "官方 DeepSeek 接口",
+        "plugin-market": "插件市场来源",
+        "plugin-manager": "插件管理",
+        "dsh-context": "上下文面板",
+        permission: "权限预设",
+        approval: "审批方式",
         sandbox: "沙箱",
         "fs-sandbox": "文件沙箱",
         "bash-sandbox": "命令沙箱",
         "pwsh-sandbox": "PowerShell 沙箱",
         "shell-env": "终端环境",
+        "session-log-deepseek": "会话日志上传",
+        "session-title": "会话标题",
         "mcp-manager": "MCP 服务",
         "web-search-deepseek": "联网搜索",
         "speech-to-text": "语音输入",
-        "subagent-model-selection-settings": "子代理模型",
         "office-kit": "Office 工具",
         cua: "屏幕操作",
         "ptc-runtime": "PTC 运行时",
-        settings: "设置",
+        "exec-host": "执行主机",
+        "exec-host-ssh-config": "SSH 执行主机",
+        "tool-exec-host": "执行主机工具",
+        "workspace-files": "工作区文件",
+        "ui-sidebar-documentpreview": "文档预览",
+        "ui-settings": "设置页开关",
+        "ui-settings-general": "通用设置状态",
+        "ui-settings-account": "账号页状态",
+        "ui-theme": "界面字号",
+        "ui-chat": "对话显示",
+        settings: "设置页",
         locale: "界面语言",
         shortcuts: "快捷键",
         "auto-review": "自动检查",
@@ -65,29 +77,41 @@ window.__ModuleLoader__.load({
       },
       en: {
         "agent-default-model": "Default model",
+        "agent-preset-registry": "Default preset",
+        "agent-loop": "Agent loop",
+        subagent: "Subagent limits",
+        "subagent-model-selection-settings": "Subagent model",
         "llm-pi-ai": "Custom providers",
-        "llm-deepseek": "DeepSeek route",
-        "agent-preset-registry": "Preset registry",
-        "ui-settings-general": "Interface state",
-        "ui-settings-account": "Account page state",
-        "plugin-market": "Plugins",
-        "plugin-manager": "Plugins",
-        "dsh-context": "Plugins",
-        permission: "Permissions",
-        approval: "Approvals",
+        "llm-deepseek": "Official DeepSeek route",
+        "plugin-market": "Plugin market sources",
+        "plugin-manager": "Plugin management",
+        "dsh-context": "Context panel",
+        permission: "Permission presets",
+        approval: "Approval mode",
         sandbox: "Sandbox",
         "fs-sandbox": "File sandbox",
         "bash-sandbox": "Command sandbox",
         "pwsh-sandbox": "PowerShell sandbox",
         "shell-env": "Shell environment",
+        "session-log-deepseek": "Session log upload",
+        "session-title": "Session titles",
         "mcp-manager": "MCP servers",
         "web-search-deepseek": "Web search",
         "speech-to-text": "Speech input",
-        "subagent-model-selection-settings": "Subagent model",
         "office-kit": "Office tools",
         cua: "Screen control",
         "ptc-runtime": "PTC runtime",
-        settings: "Settings",
+        "exec-host": "Execution host",
+        "exec-host-ssh-config": "SSH execution host",
+        "tool-exec-host": "Execution host tools",
+        "workspace-files": "Workspace files",
+        "ui-sidebar-documentpreview": "Document preview",
+        "ui-settings": "Settings page switch",
+        "ui-settings-general": "General settings state",
+        "ui-settings-account": "Account page state",
+        "ui-theme": "Interface font size",
+        "ui-chat": "Chat display",
+        settings: "Settings page",
         locale: "Language",
         shortcuts: "Shortcuts",
         "auto-review": "Auto review",
@@ -97,40 +121,14 @@ window.__ModuleLoader__.load({
       },
     };
 
-    // Coarse buckets for ids the glossary does not know. Longest prefixes first,
-    // so "client-ui-" wins over "ui-" and "subagent" over "agent".
-    const ENTRY_GROUPS = [
-      ["client-ui-", "界面", "Interface"],
-      ["ui-", "界面", "Interface"],
-      ["subagent", "子代理", "Subagents"],
-      ["agent-", "代理", "Agents"],
-      ["llm-", "模型", "Models"],
-      ["tool-", "工具", "Tools"],
-      ["session", "会话", "Sessions"],
-      ["skill", "技能", "Skills"],
-      ["plugin", "插件", "Plugins"],
-      ["sandbox", "沙箱", "Sandbox"],
-      ["permission", "权限", "Permissions"],
-      ["terminal", "终端", "Terminal"],
-      ["office", "Office", "Office"],
-      ["mcp", "MCP", "MCP"],
-      ["web-", "联网", "Web"],
-      ["cua", "屏幕操作", "Screen control"],
-    ];
-
-    /** The word this page shows for one config entry. */
-    function entryLabel(id, lang) {
+    /** The row's own word: what the entry does, never the id it is filed under. */
+    function entryName(id, lang) {
       const names = ENTRY_NAMES[lang] || ENTRY_NAMES.en;
       if (Object.hasOwn(names, id)) return names[id];
-      const group = ENTRY_GROUPS.find((row) => String(id).indexOf(row[0]) === 0);
-      if (!group) return id;
-      return lang === "zh" ? group[1] : group[2];
+      // An id nobody translated still reads better as words than as a patch key;
+      // the exact id stays in the row's tooltip for anyone matching it there.
+      return String(id).replace(/[-_]+/g, " ").trim() || String(id);
     }
-
-    // The entries that stay home unless someone says otherwise. A page that reaches
-    // an older Host gets no `exclude` to mirror, so the list is restated here;
-    // test/routes.test.js checks every default in lib/settings.js against it.
-    const DEFAULT_HELD = ["agent-default-model", "ui-settings-account", "ui-settings-general", "session-log-deepseek", "agent-preset-registry", "permission", "llm-deepseek"];
 
     const DICT = {
       zh: {
@@ -154,7 +152,7 @@ window.__ModuleLoader__.load({
         pillReady: "已连接",
         pillIdle: "未配置",
         pillDown: "不可达",
-        saveHint: "保存会把上面的连接、范围与存档设置写入本机",
+        saveHint: "保存会把上面的连接与存档设置写入本机",
         saveSyncHint: "和连接区的保存是同一个动作，一次写入整份设置",
         secAuto: "自动保存",
         autoOn: "开启自动保存",
@@ -165,17 +163,28 @@ window.__ModuleLoader__.load({
         autoTimeout: "单次上限（秒）",
         autoRetry: "失败重试（秒）",
         autoRetryMax: "重试上限（秒）",
-        autoScope: "「改动」指整个 DSH：配置条目、插件、AGENTS.md 与 skills/。qtrans 自己的文件不算，否则它会自己触发自己。",
-        include: "同步范围",
-        excludeLabel: "跟着走的配置条目",
-        excludeHint: "勾着的条目会上传、会比较；取消勾选就只留在这台机器上，中转站那份也不动",
-        incConfig: "配置",
-        incConfigHint: "模型、API 提供方、插件市场索引源",
-        incPlugins: "插件",
-        incPluginsHint: "按确切版本安装，本平台解析",
-        incInstructions: "AGENTS.md",
-        incInstructionsHint: "DSH 读的全局指令文件，按原文落地",
-        incSkills: "技能",
+        autoScope: "「改动」指同步范围里的两条配置与本机插件清单。qtrans 自己的文件不算，否则它会自己触发自己。",
+        syncScope: "同步范围",
+        scopeHint: "只同步这两条：它们在每台机器上都一样。其余配置由机器所在环境自己决定，不读、不比、不落地。",
+        rangeProviders: "自定义提供商",
+        rangeMarket: "插件市场来源",
+        entryKeys: "{n} 项设置",
+        pluginList: "插件清单",
+        pluginHint: "中转站上的插件只列出来，不会自动安装：勾选要的，再点「安装选中」。",
+        pluginPicked: "已选 {n} 个",
+        pluginInstall: "安装选中",
+        pluginInstalling: "安装中…",
+        pluginNone: "中转站清单里没有别的插件",
+        pluginEmpty: "中转站清单里还没有插件；本机上传一次就会带上",
+        pluginNoSnapshot: "中转站还没有快照",
+        pluginSame: "已一致",
+        pluginInstallState: "可安装",
+        pluginUpdate: "可更新",
+        pluginSwitch: "开关不同",
+        pluginLocal: "仅本机",
+        pluginBlocked: "本机路径，装不了",
+        pluginDone: "安装完成 {n} 个",
+        pluginFailed: "有 {n} 个没装成",
         save: "保存",
         saving: "保存中…",
         test: "测试连接",
@@ -206,10 +215,10 @@ window.__ModuleLoader__.load({
         remoteLine: "中转站",
         baseLine: "上次同步",
         noRemote: "还没有快照",
-        facts: "{n} 条事实",
+        facts: "{n} 条共享配置",
         noDiff: "两边一致",
-        uploaded: "已上传 {n} 条事实",
-        wrote: "写入 {n} 条，删除 {m} 条",
+        uploaded: "已上传 {n} 条共享配置",
+        wrote: "写入 {n} 条共享配置",
         restart: "重启 DSH 后配置生效",
         skippedCount: "跳过 {n} 项",
         reasonMissing: "本机没有这个条目",
@@ -221,7 +230,7 @@ window.__ModuleLoader__.load({
         actPull: "待拉取",
         actConflict: "挂起",
         heldWhy: "两边都改过，取值不同，等你决定",
-        outOfScope: "另有 {n} 条不在同步范围",
+        outOfScope: "中转站另有 {n} 条旧版本留下的条目，不会落地",
         profile: "profile",
         archives: "中转站存档",
         archivesHint: "默认用中转站当前版本；选一个旧档就是回到那一刻",
@@ -236,7 +245,7 @@ window.__ModuleLoader__.load({
         keepTotal: "总共保留",
         keepHint: "单位是档；0 表示不留档。一个档位是一台机器上的一个 profile",
         restored: "已恢复到存档 {name}",
-        keptLeft: "本机独有的 {n} 条配置/插件事实删不掉，已保留",
+        keptLeft: "本机独有的 {n} 条配置删不掉，已保留",
         safetySaved: "恢复前的状态存成 {name}",
       },
       en: {
@@ -260,7 +269,7 @@ window.__ModuleLoader__.load({
         pillReady: "Connected",
         pillIdle: "Not set up",
         pillDown: "Unreachable",
-        saveHint: "Save writes the connection, scope and archive settings above",
+        saveHint: "Save writes the connection and archive settings above",
         saveSyncHint: "Same save as the connection panel — one write for the whole settings file",
         secAuto: "Auto-save",
         autoOn: "Save automatically",
@@ -271,17 +280,28 @@ window.__ModuleLoader__.load({
         autoTimeout: "Limit per run (s)",
         autoRetry: "Retry after a failure (s)",
         autoRetryMax: "Retry ceiling (s)",
-        autoScope: "A change means anything in DSH: config entries, plugins, AGENTS.md and skills/. qtrans's own files are left out, or it would trigger itself.",
-        include: "What travels",
-        excludeLabel: "Config entries that travel",
-        excludeHint: "A ticked entry is uploaded and compared; untick it and it stays on this machine, with the relay's copy left alone",
-        incConfig: "Configuration",
-        incConfigHint: "Models, providers, plugin index sources",
-        incPlugins: "Plugins",
-        incPluginsHint: "Exact versions, resolved for this platform",
-        incInstructions: "AGENTS.md",
-        incInstructionsHint: "The global instruction file DSH reads, landed as written",
-        incSkills: "Skills",
+        autoScope: "A change means the two shared config entries or this machine's plugin list. qtrans's own files are left out, or it would trigger itself.",
+        syncScope: "What travels",
+        scopeHint: "Two entries travel: they are the same on every machine. Everything else is decided by the machine's own environment — not read, not compared, not written.",
+        rangeProviders: "Custom providers",
+        rangeMarket: "Plugin market sources",
+        entryKeys: "{n} settings",
+        pluginList: "Plugin list",
+        pluginHint: "The relay's plugins are only listed here; nothing installs by itself. Tick what you want, then press Install.",
+        pluginPicked: "{n} picked",
+        pluginInstall: "Install picked",
+        pluginInstalling: "Installing…",
+        pluginNone: "No other plugins in the relay list",
+        pluginEmpty: "The relay list has no plugins yet; upload once to publish this machine's",
+        pluginNoSnapshot: "The relay has no snapshot yet",
+        pluginSame: "In sync",
+        pluginInstallState: "Available",
+        pluginUpdate: "Can update",
+        pluginSwitch: "Switch differs",
+        pluginLocal: "This machine only",
+        pluginBlocked: "Local path, cannot install",
+        pluginDone: "Installed {n}",
+        pluginFailed: "{n} failed",
         save: "Save",
         saving: "Saving…",
         test: "Test connection",
@@ -312,10 +332,10 @@ window.__ModuleLoader__.load({
         remoteLine: "Relay",
         baseLine: "Last sync",
         noRemote: "No snapshot yet",
-        facts: "{n} facts",
+        facts: "{n} shared settings",
         noDiff: "Both sides agree",
-        uploaded: "Uploaded {n} facts",
-        wrote: "Wrote {n}, removed {m}",
+        uploaded: "Uploaded {n} shared settings",
+        wrote: "Wrote {n} shared settings",
         restart: "Restart DSH for the configuration to take effect",
         skippedCount: "{n} skipped",
         reasonMissing: "this machine has no such entry",
@@ -408,19 +428,14 @@ window.__ModuleLoader__.load({
 .qtr-input::placeholder{color:var(--dsw-alias-label-caption)}
 .qtr-input:focus{outline:none;box-shadow:inset 0 0 0 1.5px var(--dsw-alias-state-business-primary)}
 
-.qtr-chips{display:flex;flex-wrap:wrap;gap:6px}
-.qtr-chip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);font-size:12px;color:var(--dsw-alias-label-tertiary);cursor:pointer;user-select:none}
-.qtr-chip input{appearance:none;-webkit-appearance:none;flex:none;width:14px;height:14px;margin:0;border-radius:4px;background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;cursor:pointer}
-.qtr-chip input:checked{background-color:var(--dsw-alias-state-business-primary);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-size:11px 11px;background-position:center;background-repeat:no-repeat;box-shadow:none}
-.qtr-chip input:checked+span{color:var(--dsw-alias-label-primary)}
-.qtr-chip input:focus-visible,.qtr-pick input:focus-visible,.qtr-check input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-@media(hover:hover){.qtr-chip:hover{color:var(--dsw-alias-label-secondary)}}
+.qtr-pick input:focus-visible,.qtr-check input:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 
 .qtr-keep{display:flex;flex-wrap:wrap;gap:10px 12px}
 .qtr-keep .qtr-field{width:132px}
-.qtr-picks{display:grid;gap:2px;max-height:232px;overflow:auto;margin:0 -4px}
+.qtr-picks{display:grid;gap:2px;max-height:300px;overflow:auto;margin:0 -4px}
 .qtr-pick{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:var(--dsw-radius-md);font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .qtr-pick[data-on="on"]{background:var(--dsw-alias-button-ghost-active-fill);color:var(--dsw-alias-label-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border)}
+.qtr-pick--fixed{cursor:default}
 @media(hover:hover){.qtr-pick:hover:not([data-on]){background:var(--dsw-alias-interactive-bg-hover)}}
 .qtr-pick input{flex:none;margin:0;accent-color:var(--dsw-alias-state-business-primary)}
 .qtr-pick-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -556,6 +571,9 @@ window.__ModuleLoader__.load({
         const [updateHint, setUpdateHint] = React.useState("");
         const [archives, setArchives] = React.useState([]);
         const [picked, setPicked] = React.useState("");
+        // Plugin names ticked in the catalog: installation is one deliberate press,
+        // never a side effect of a pull.
+        const [pluginPick, setPluginPick] = React.useState([]);
         // null means "the user has not decided": setup folds itself away once it
         // is filled in, and stays open while the machine has no relay yet.
         const [connOpen, setConnOpen] = React.useState(null);
@@ -628,32 +646,19 @@ window.__ModuleLoader__.load({
         }, []);
 
         const webdav = (settings && settings.webdav) || {};
-        const include = (settings && settings.include) || {};
         const keep = (settings && settings.keep) || {};
         const auto = Object.assign({}, AUTO_DEFAULTS, (settings && settings.auto) || {});
-        const exclude = Object.assign({}, (settings && settings.exclude) || {});
 
         const patch = (next) => setSettings({ ...settings, ...next });
         const patchWebdav = (part) => patch({ webdav: { ...webdav, ...part } });
-        const patchInclude = (key, value) => patch({ include: { ...include, [key]: value } });
         const patchKeep = (part) => patch({ keep: { ...keep, ...part } });
         const patchAuto = (part) => patch({ auto: { ...auto, ...part } });
-        // One click moves a whole word: the ids that share a label answer the same
-        // question, so they cannot be half in and half out.
-        const patchTravel = (ids, travels) => {
-          let listed = Array.isArray(exclude.config) ? exclude.config.slice() : DEFAULT_HELD.slice();
-          for (const id of ids) {
-            if (travels) listed = listed.filter((value) => value !== id);
-            else if (listed.indexOf(id) < 0) listed = listed.concat([id]);
-          }
-          patch({ exclude: { ...exclude, config: listed } });
-        };
 
         const persist = async () => {
           const data = await callJson("/api/qtrans/settings", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ webdav, include, keep, auto, exclude }),
+            body: JSON.stringify({ webdav, keep, auto }),
           });
           setSettings(data.settings);
           return data.settings;
@@ -749,6 +754,36 @@ window.__ModuleLoader__.load({
             setNote({ tone: data.failed && data.failed.length ? "error" : "ok", text: lines.join("\n") });
             await refresh();
             await loadArchives();
+          } catch (error) {
+            setNote({ tone: "error", text: error.message });
+          } finally {
+            setBusy("");
+          }
+        };
+
+        // Installing is its own act: the list is read-only knowledge, and a tick is
+        // the only thing that turns it into a change on this machine.
+        const installPlugins = async () => {
+          const names = pluginPick.slice();
+          if (names.length === 0) return;
+          setBusy("install");
+          setNote(null);
+          try {
+            const data = await callJson("/api/qtrans/plugins/install", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ names }),
+            });
+            const results = data.results || [];
+            const done = results.filter((row) => row.ok);
+            const failed = results.filter((row) => !row.ok);
+            const lines = [];
+            if (done.length > 0) lines.push(fill(t("pluginDone"), { n: done.length }));
+            if (failed.length > 0) lines.push(fill(t("pluginFailed"), { n: failed.length }));
+            for (const row of failed) lines.push("  " + row.name + " · " + row.error);
+            setNote({ tone: failed.length > 0 ? "error" : "ok", text: lines.join("\n") });
+            setPluginPick([]);
+            await refresh();
           } catch (error) {
             setNote({ tone: "error", text: error.message });
           } finally {
@@ -857,19 +892,6 @@ window.__ModuleLoader__.load({
             input.hint ? h("span", { className: "qtr-hint" }, input.hint) : null
           );
 
-        // Chips, not a checkbox column: five short switches read as one row. The
-        // long form of each label lives in the tooltip rather than the chip.
-        const toggle = (key, labelKey, hintKey) =>
-          h(
-            "label",
-            { className: "qtr-chip", title: hintKey ? t(hintKey) : undefined },
-            h("input", {
-              type: "checkbox",
-              checked: Boolean(include[key]),
-              onChange: (event) => patchInclude(key, event.target.checked),
-            }),
-            h("span", null, t(labelKey))
-          );
 
         const numberField = (label, value, min, max, onChange) =>
           h(
@@ -920,25 +942,24 @@ window.__ModuleLoader__.load({
         const rows = (status && status.diff && status.diff.rows) || [];
         const local = (status && status.local) || {};
         const lang = langOf();
-        // A switch belongs to an entry that can travel: the four that stay home are
-        // settled, and listing them would crowd out the ones this machine might still
-        // choose to share. An exclusion another machine set still shows up here, or it
-        // could never be taken back.
-        const held = Array.isArray(exclude.config) ? exclude.config : DEFAULT_HELD;
-        const listed = (local.entries || []).filter((row) => DEFAULT_HELD.indexOf(row.id) < 0);
-        const extras = held
-          .filter((id) => DEFAULT_HELD.indexOf(id) < 0 && !listed.some((row) => row.id === id))
-          .map((id) => ({ id }));
-        const entryRows = listed.concat(extras);
-        const groups = [];
-        for (const row of entryRows) {
-          const word = entryLabel(row.id, lang);
-          const found = groups.find((group) => group.label === word);
-          if (found) found.ids.push(row.id);
-          else groups.push({ label: word, ids: [row.id] });
-        }
-        const travels = (id) => held.indexOf(id) < 0;
+        // The set is fixed: two entries, both shown even when this machine has not
+        // set them, so the page states what travels instead of hiding it.
+        const setConfigs = Array.isArray(local.configs) ? local.configs : [];
+        const scopeRows = [
+          { id: "llm-pi-ai", label: t("rangeProviders") },
+          { id: "plugin-market", label: t("rangeMarket") },
+        ].map((row) => {
+          const found = setConfigs.find((item) => item.id === row.id);
+          return { ...row, keys: found && Array.isArray(found.keys) ? found.keys.length : 0 };
+        });
+        const pluginView = status && status.plugins;
+        const pluginRows = (pluginView && pluginView.rows) || [];
+        const factLabel = (key) =>
+          String(key).indexOf("config:") === 0 ? entryName(String(key).slice("config:".length), lang) : String(key);
         const remote = status && status.remote;
+        // An old snapshot has no plugin list yet: showing every installed plugin as
+        // "local only" would read as a broken catalog, so say what to do instead.
+        const catalogReady = Boolean(remote && remote.plugins > 0);
         const hasDiff = Boolean(status && status.diff);
         const label = { push: "actPush", pull: "actPull", conflict: "actConflict" };
         const configured = Boolean(String(webdav.url || "").trim());
@@ -1019,7 +1040,7 @@ window.__ModuleLoader__.load({
                     h(
                       "li",
                       { key: row.key },
-                      h("div", { className: "qtr-row-main" }, h("code", null, t(label[row.action] || row.action)), h("span", { title: row.key }, row.key)),
+                      h("div", { className: "qtr-row-main" }, h("code", null, t(label[row.action] || row.action)), h("span", { title: row.key }, factLabel(row.key))),
                       row.note ? h("div", { className: "qtr-row-note" }, row.note) : null
                     )
                   )
@@ -1075,40 +1096,73 @@ window.__ModuleLoader__.load({
           panel(
             "secSync",
             null,
-            h("div", { className: "qtr-label" }, t("include")),
+            // The scope is fixed and stated, not configured: two entries travel, and
+            // the plugin list below is a catalog a person installs from by hand.
+            h("div", { className: "qtr-label" }, t("syncScope")),
+            h("div", { className: "qtr-hint" }, t("scopeHint")),
             h(
               "div",
-              { className: "qtr-chips" },
-              toggle("config", "incConfig", "incConfigHint"),
-              toggle("plugins", "incPlugins", "incPluginsHint"),
-              toggle("instructions", "incInstructions", "incInstructionsHint"),
-              toggle("skills", "incSkills", null)
+              { className: "qtr-picks" },
+              scopeRows.map((row) =>
+                h(
+                  "div",
+                  { key: row.id, className: "qtr-pick qtr-pick--fixed", "data-id": row.id, "data-on": "on" },
+                  h("span", { className: "qtr-pick-label", title: row.id }, row.label),
+                  h("span", { className: "qtr-pick-tail" }, row.keys > 0 ? fill(t("entryKeys"), { n: row.keys }) : "")
+                )
+              )
             ),
-            entryRows.length > 0
+            h("div", { className: "qtr-sep" }),
+            h(
+              "div",
+              { className: "qtr-row" },
+              h("span", { className: "qtr-label" }, t("pluginList")),
+              h("span", { className: "qtr-hint" }, pluginRows.length > 0 ? fill(t("pluginPicked"), { n: pluginPick.length }) : "")
+            ),
+            h("div", { className: "qtr-hint" }, t("pluginHint")),
+            catalogReady && pluginRows.length > 0
               ? h(
                   "div",
-                  null,
-                  h("div", { className: "qtr-label" }, t("excludeLabel")),
-                  h(
-                    "div",
-                    { className: "qtr-chips" },
-                    groups.map((group) => {
-                      const on = group.ids.every(travels);
-                      return h(
-                        "label",
-                        { key: group.ids[0], className: "qtr-chip", title: group.ids.join(" · ") },
-                        h("input", {
-                          type: "checkbox",
-                          checked: on,
-                          onChange: (event) => patchTravel(group.ids, event.target.checked),
-                        }),
-                        h("span", null, group.label)
-                      );
-                    })
-                  ),
-                  h("div", { className: "qtr-hint" }, t("excludeHint"))
+                  { className: "qtr-picks" },
+                  pluginRows.map((row) => {
+                    const pickable = row.state === "install" || row.state === "update" || row.state === "switch";
+                    const on = pluginPick.indexOf(row.name) >= 0;
+                    const stateKey = {
+                      install: "pluginInstallState",
+                      update: "pluginUpdate",
+                      switch: "pluginSwitch",
+                      same: "pluginSame",
+                      local: "pluginLocal",
+                      blocked: "pluginBlocked",
+                    }[row.state] || "pluginSame";
+                    return h(
+                      "label",
+                      { key: row.name, className: "qtr-pick", "data-id": row.name, "data-on": on ? "on" : undefined, title: row.name + " · " + row.spec },
+                      h("input", {
+                        type: "checkbox",
+                        checked: on,
+                        disabled: !pickable,
+                        onChange: (event) =>
+                          setPluginPick((current) =>
+                            event.target.checked ? current.concat([row.name]) : current.filter((name) => name !== row.name)
+                          ),
+                      }),
+                      h("span", { className: "qtr-pick-label" }, row.name),
+                      h("span", { className: "qtr-pick-tail" }, t(stateKey))
+                    );
+                  })
                 )
-              : null,
+              : h("div", { className: "qtr-panel-note" }, remote ? (catalogReady ? t("pluginNone") : t("pluginEmpty")) : t("pluginNoSnapshot")),
+            h(
+              "div",
+              { className: "qtr-row" },
+              h(
+                "button",
+                { type: "button", className: "qtr-btn qtr-btn--ghost", onClick: installPlugins, disabled: Boolean(busy) || pluginPick.length === 0 },
+                busy === "install" ? t("pluginInstalling") : t("pluginInstall")
+              )
+            ),
+            h("div", { className: "qtr-sep" }),
             h(
               "div",
               { className: "qtr-keep" },

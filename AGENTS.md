@@ -1,6 +1,6 @@
 # AGENTS.md
 
-dsh-qtrans 是 DSH 插件：把本机配置当作**事实**搬到另一台机器，中转站只存值，目标机用自己的 `configEditor` 与 `pluginManager` 重新生成文件。快照里没有 `cordis.patch.yml`，也没有锁文件。
+dsh-qtrans 是 DSH 插件：搬**两条共享配置**与插件清单到另一台机器；目标机用自己的 `configEditor` 与 `pluginManager` 重新生成文件，插件由人勾选手动安装。快照里没有 `cordis.patch.yml` 与锁文件。
 
 ## 仓库结构
 
@@ -8,14 +8,15 @@ dsh-qtrans 是 DSH 插件：把本机配置当作**事实**搬到另一台机器
 package.json                仓库根即插件包：dsh.bundle、dsh.client、exports
 index.mjs                   Host 半边：/qtrans 命令与路由挂载
 client.js                   浏览器半边：设置页（plugins.bundle.config）与左栏行（sidebar.panellist）
-lib/files.js · lib/home.js  文件事实；DSH home、profile 与插件自己的目录
+lib/home.js                 DSH home、profile 与插件自己的目录
+lib/scope.js                固定范围：哪两条配置跟着走，哪些键读的时候就丢掉
 lib/settings.js · lib/credentials.js · lib/webdav.js  设置、本机凭据与 WebDAV 的最小实现
-lib/port.js                 唯一的同步编排点：status / push / pull / ping
-lib/state.js                读事实，写快照与 base.json
+lib/port.js                 唯一的同步编排点：status / push / pull / install / ping
+lib/state.js                读两条配置与插件清单，写快照与 base.json
 lib/auto.js                 自动保存：便宜指纹、静默期、退避；只发布不应用
 lib/archive.js              中转站存档：写档、列档、按配额剪枝、按名删除
 lib/plan.js                 三方比较（本机 / 中转站 / 上次同步）
-lib/materialize.js          把事实按本机版本与平台填回去
+lib/materialize.js          把两条配置填回去；插件只在显式安装时动手
 lib/update.js               本插件自更新（Git 安装，不经过 npm）
 lib/routes.js               /api/qtrans/*，每个都转调 port.js
 test/*.test.js              自跑测试，退出码就是结论
@@ -38,10 +39,11 @@ node scripts/harness/run-gates.ts check-all    # 全量：文本门禁 + 测试�
 - **零依赖**：包本体只用 Node 内置模块与宿主提供的服务；新增第三方包要连安装链路一起改，那是决策不是顺手。
 - **包根就是安装单元**：`package.json` 在仓库根，装法是 `dsh plugin add github:Jevanzhu/dsh-qtrans`，不带 `path:` 与提交号。根上**不写 `"type"`**：`lib/` 与 `test/` 是 CommonJS，`index.mjs` 靠扩展名，`scripts/` 自带 `{"type":"module"}`；加上 `"type": "module"` 会让 `require` 全线失效。
 - **事实不搬家**：快照只存值，目标机自己生成文件；不传 `cordis.patch.yml`、`node_modules`、`pnpm-lock.yaml`。
+- **范围固定**：只有 `llm-pi-ai` 与 `plugin-market` 跟着走；其余条目、`AGENTS.md` 与 `skills/` 由每台机器自己决定。
 - **一个编排点**：命令与 HTTP 路由都调 `port.js`；`routes.js` 只做 HTTP 适配，不写第二套同步逻辑。
 - **密钥不出机器**：配置只带环境变量名（`apiKeyEnv`），快照里不得出现密钥值；中转站密码只存本机 `credentials.json`。
-- **表示不了就记下来**：目标机没有的条目、改了名的条目、不可寻址的插件写进 `base.json` 的 `declined` 并跳过，不得反过来要求删除中转站上的那条。
-- **两个半边都要重启**：改 Host 面或新增客户端文件后要完全退出 DSH 再启动，刷新页面不够。
+- **表示不了就记下来**：本机没有或改了名的条目写进 `base.json` 的 `declined` 并跳过，不得要求删除中转站上的那条。
+- **两个半边都要重启**：改 Host 面或新增客户端文件后要完全退出 DSH 再启动，刷新不够。
 
 ## 门禁
 
